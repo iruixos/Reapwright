@@ -1,0 +1,31 @@
+# Created by Reapwright: ${project.version}
+# Last modified by Reapwright: ${project.version}
+
+# Enable with /reapwright reload after editing this file.
+enabled: false
+
+# A water cauldron directly above a lit campfire makes one batch at a time.
+# One main-hand click adds one plain ingredient. Order is flexible.
+# Every recipe must have a distinct ingredient mix. One full recipe may not
+# fit entirely inside another, because the pot starts cooking on an exact match.
+# Cook time counts loaded, lit seconds at 20 server ticks per second.
+# Bowl items use their vanilla hunger, saturation, and empty-bowl return.
+recipes:
+  harvest-stew:
+    name: Harvest Stew
+    ingredients: {CARROT: 2, POTATO: 3, BEETROOT: 3}
+    cook-seconds: 40
+    servings: 4
+    bowl-item: BEETROOT_SOUP
+  mushroom-hotpot:
+    name: Mushroom Hotpot
+    ingredients: {BROWN_MUSHROOM: 2, RED_MUSHROOM: 2, POTATO: 3}
+    cook-seconds: 35
+    servings: 3
+    bowl-item: MUSHROOM_STEW
+  fishermans-chowder:
+    name: Fisherman's Chowder
+    ingredients: {COD: 3, POTATO: 2, CARROT: 2}
+    cook-seconds: 50
+    servings: 4
+    bowl-item: MUSHROOM_STEW

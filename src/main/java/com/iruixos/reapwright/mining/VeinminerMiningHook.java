@@ -2,7 +2,8 @@ package com.iruixos.reapwright.mining;
 
 import com.iruixos.reapwright.ReapwrightPlugin;
 import org.bukkit.Bukkit;
-import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import org.bukkit.Location;
 import org.bukkit.block.BlockState;
 import org.bukkit.entity.Player;
@@ -28,6 +29,7 @@ public final class VeinminerMiningHook implements Listener {
     private static final int ORIGIN_LIFETIME_TICKS = 5 * 60 * 20;
 
     private final MiningBonusLoot mining;
+    private final GroupLookup groups;
     private final Class<? extends Event> veinBreak;
     private final Method sourceLocation;
     private final Method dropPlayer;
@@ -49,10 +51,11 @@ public final class VeinminerMiningHook implements Listener {
         }
     }
 
-    private record PendingDrop(MiningBonusLoot.MiningTool tool, int tick) {}
+    private record PendingDrop(MiningBonusLoot.MiningTool tool, MiningOrigin origin, int tick) {}
 
     private VeinminerMiningHook(MiningBonusLoot mining, Class<? extends Event> veinBreak, Method sourceLocation,
-                                Method dropPlayer, Method dropBlockState, Method dropItems) {
+                                Method dropPlayer, Method dropBlockState, Method dropItems, GroupLookup groups) {
+        this.groups = groups;
         this.mining = mining;
         this.veinBreak = veinBreak;
         this.sourceLocation = sourceLocation;
@@ -77,7 +80,7 @@ public final class VeinminerMiningHook implements Listener {
                     .asSubclass(Event.class);
             VeinminerMiningHook hook = new VeinminerMiningHook(mining, breakEvent,
                     breakEvent.getMethod("getSourceLocation"), dropEvent.getMethod("getPlayer"),
-                    dropEvent.getMethod("getBlockState"), dropEvent.getMethod("getItems"));
+                    dropEvent.getMethod("getBlockState"), dropEvent.getMethod("getItems"), GroupLookup.resolve(loader));
             manager.registerEvent(dropEvent, hook, EventPriority.HIGHEST, (listener, event) -> {
                 if (dropEvent.isInstance(event)) hook.addVeinDrops(event);
             }, plugin, true);
@@ -90,16 +93,61 @@ public final class VeinminerMiningHook implements Listener {
         }
     }
 
+    /** Grouped veins can start on a material with no Reapwright loot of its own. */
+    private record GroupLookup(Object owner, Method plan, Method targetTypes) {
+        static GroupLookup resolve(ClassLoader loader) {
+            try {
+                Class<?> type = Class.forName(EVENT_OWNER, false, loader);
+                Method plan = type.getMethod("allowedToVeinmine", Player.class, Block.class);
+                return new GroupLookup(type.getField("INSTANCE").get(null), plan,
+                        plan.getReturnType().getMethod("getTargetTypes"));
+            } catch (ReflectiveOperationException | LinkageError error) {
+                return new GroupLookup(null, null, null);
+            }
+        }
+
+        boolean mayAward(MiningBonusLoot mining, Player player, Block block) {
+            if (plan == null) return true; // Older hooks cannot describe mixed-material groups.
+            try {
+                Object action = plan.invoke(owner, player, block);
+                if (action == null) return false;
+                for (Object target : (Iterable<?>) targetTypes.invoke(action)) {
+                    Material material = Material.matchMaterial(target.toString());
+                    if (material != null && mining.rewardsMaterial(block.getWorld(), material)) return true;
+                }
+                return false;
+            } catch (ReflectiveOperationException | RuntimeException error) {
+                // Preserve delayed/mixed groups when the optional introspection API changes.
+                return true;
+            }
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onStartingBreak(BlockBreakEvent event) {
-        if (!mining.isBonusLootActive() || veinBreak.isInstance(event)
-                || event.getPlayer().getGameMode() != GameMode.SURVIVAL) return;
+        if (veinBreak.isInstance(event)) return;
         Player player = event.getPlayer();
-        BlockKey key = BlockKey.at(player, event.getBlock().getLocation());
+        Block block = event.getBlock();
+        BlockKey key = BlockKey.at(player, block.getLocation());
         MiningBonusLoot.MiningTool tool = MiningBonusLoot.MiningTool.capture(player.getInventory().getItemInMainHand());
         int tick = Bukkit.getCurrentTick();
         BreakOrigin previous = origins.get(key);
-        // Delayed breaks from two runs can share an origin. Only use it when both runs agree on the tool.
+        if (!mining.isBonusLootActive() || mining.rewardsFor(block.getWorld()).isEmpty()) {
+            origins.remove(key);
+            return;
+        }
+        boolean eligible = event.isDropItems() && mining.eligiblePlayerAndTool(player, tool);
+        // A real, ineligible mixed-group vein may deliver its drops after a later eligible run.
+        // Keep a tombstone for potential running veins. Ignore ordinary ineligible block breaks.
+        boolean possibleRun = groups.mayAward(mining, player, block);
+        if (!possibleRun || !eligible) {
+            if (possibleRun || (previous != null && !previous.expired(tick))) {
+                origins.put(key, new BreakOrigin(null, tick));
+            } else {
+                origins.remove(key);
+            }
+            return;
+        }
         if (previous != null && !previous.expired(tick) && !tool.equals(previous.tool())) tool = null;
         origins.put(key, new BreakOrigin(tool, tick));
     }
@@ -118,7 +166,7 @@ public final class VeinminerMiningHook implements Listener {
         BreakOrigin origin = origins.get(originKey);
         int tick = Bukkit.getCurrentTick();
         if (origin == null || origin.tool() == null || origin.expired(tick)) return;
-        pending.put(target, new PendingDrop(origin.tool(), tick));
+        pending.put(target, new PendingDrop(origin.tool(), mining.origin(event.getBlock()), tick));
     }
 
     @SuppressWarnings("unchecked")
@@ -130,7 +178,8 @@ public final class VeinminerMiningHook implements Listener {
             if (match == null || match.tick() != Bukkit.getCurrentTick()) return;
 
             List<ItemStack> items = (List<ItemStack>) dropItems.invoke(event);
-            if (!items.isEmpty()) mining.addRewards(player, block.getWorld(), block.getType(), match.tool(), items::add);
+            if (!items.isEmpty()) mining.addRewards(player, block.getWorld(), block.getType(), match.tool(),
+                    match.origin(), MiningOrigins.Route.VEINMINER, items::add);
         } catch (ReflectiveOperationException error) {
             throw new EventException(error);
         }

@@ -16,7 +16,13 @@ import com.iruixos.reapwright.ReapwrightPlugin;
 import java.util.Collection;
 
 /** Optional WorldGuard 7 / CoreProtect API v10+ integration. Fail closed if either API cannot be queried. */
-final class TreeProtectionAudit {
+public final class TreeProtectionAudit {
+    static final class AuditFailure extends RuntimeException {
+        AuditFailure(String message, Throwable cause) { super(message, cause); }
+    }
+    private final com.iruixos.reapwright.ManagedStructures structures;
+    private long cropAuditRetryAt;
+
     private final ReapwrightPlugin plugin;
     private boolean installed(String pluginName) {
         return plugin.getServer().getPluginManager().isPluginEnabled(pluginName);
@@ -40,17 +46,44 @@ final class TreeProtectionAudit {
             return false;
         }
     }
-    TreeProtectionAudit(ReapwrightPlugin plugin) { this.plugin = plugin; }
+    public TreeProtectionAudit(ReapwrightPlugin plugin) {
+        this.plugin = plugin;
+        this.structures = new com.iruixos.reapwright.ManagedStructures(plugin);
+    }
+
+    public boolean canHarvestCrop(Player player, Block block) {
+        return cropDenial(player, block) == null;
+    }
+
+    public String cropDenial(Player player, Block block) {
+        String owner = structures.cropOwnerOf(block);
+        if (owner != null) return owner + " has not cleared this crop for harvesting.";
+        if (System.currentTimeMillis() < cropAuditRetryAt || (installed("CoreProtect") && !readyCoreProtect()))
+            return "Crop harvesting is waiting for CoreProtect. Try again shortly.";
+        if (!regionAllowed(player, block, false, false)) return "WorldGuard has not allowed harvesting here.";
+        return null;
+    }
+
+    public void recordCrop(Player player, BlockState before, Block block) {
+        if (!installed("CoreProtect")) return;
+        try {
+            record(player, before, false);
+            record(player, block.getState(), true);
+        } catch (AuditFailure error) {
+            cropAuditRetryAt = System.currentTimeMillis() + 15_000L;
+            plugin.getLogger().severe(error.getMessage() + "; further harvesting paused for 15 seconds.");
+        }
+    }
 
     boolean canModify(Player player, Block block) {
-        return regionAllowed(player, block, false);
+        return structures.ownerOf(block) == null && regionAllowed(player, block, false, true);
     }
     boolean canPlace(Player player, Block block) {
-        return regionAllowed(player, block, true);
+        return structures.ownerOf(block) == null && regionAllowed(player, block, true, true);
     }
-    private boolean regionAllowed(Player player, Block block, boolean placing) {
+    private boolean regionAllowed(Player player, Block block, boolean placing, boolean tree) {
         if (!installed("WorldGuard")) return true;
-        if (!optedIn("worldguard")) return false;
+        if (tree && !optedIn("worldguard")) return false;
         try {
             LocalPlayer local = WorldGuardPlugin.inst().wrapPlayer(player);
             if (WorldGuard.getInstance().getPlatform().getSessionManager()
@@ -62,6 +95,12 @@ final class TreeProtectionAudit {
             plugin.getLogger().warning("WorldGuard permission query failed at " + block.getLocation() + ": " + failure);
             return false;
         }
+    }
+
+    String denyingIntegration(Player player, Block block, boolean placing) {
+        String managed = structures.ownerOf(block);
+        if (managed != null) return managed;
+        return regionAllowed(player, block, placing, true) ? null : "WorldGuard";
     }
 
     boolean canModifyAll(Player player, Collection<Block> blocks) {
@@ -82,19 +121,25 @@ final class TreeProtectionAudit {
     /** Must be called after a verified successful removal, with the original snapshot. */
     void removed(Player player, BlockState original) {
         if (!installed("CoreProtect") || !optedIn("coreprotect")) return;
-        CoreProtectAPI api = api();
-        if (api == null || !api.logRemoval(player.getName(), original))
-            plugin.getLogger().severe("CoreProtect could not record removal by " + player.getName()
-                    + " at " + original.getLocation());
+        record(player, original, false);
     }
 
-    /** Must be called after a verified successful placement, with a new block-state snapshot. */
     void placed(Player player, Block block) {
-        if (!installed("CoreProtect") || !optedIn("coreprotect")) return;
-        CoreProtectAPI api = api();
-        if (api == null || !api.logPlacement(player.getName(), block.getState()))
-            plugin.getLogger().severe("CoreProtect could not record placement by " + player.getName()
-                    + " at " + block.getLocation());
+        if (installed("CoreProtect") && optedIn("coreprotect")) record(player, block.getState(), true);
+    }
+
+    private void record(Player player, BlockState state, boolean placement) {
+        String action = placement ? "placement" : "removal";
+        String message = "CoreProtect did not record " + action + " by " + player.getName()
+                + " at " + state.getLocation();
+        try {
+            CoreProtectAPI service = api();
+            if (service != null && (placement ? service.logPlacement(player.getName(), state)
+                    : service.logRemoval(player.getName(), state))) return;
+        } catch (RuntimeException | LinkageError failure) {
+            throw new AuditFailure(message, failure);
+        }
+        throw new AuditFailure(message, null);
     }
 
     /** Record a block-data mutation as removal of old state followed by placement of new state. */

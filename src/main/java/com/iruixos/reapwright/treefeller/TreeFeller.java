@@ -3,7 +3,6 @@ package com.iruixos.reapwright.treefeller;
 import com.iruixos.reapwright.ReapwrightChat;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
-import org.bukkit.Sound;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -35,7 +34,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 /** Experimental, guarded tree-felling transaction; executes after the originating break event. */
 public final class TreeFeller implements Listener {
@@ -58,6 +56,7 @@ public final class TreeFeller implements Listener {
     private final TreeSaplingDrops saplingDrops;
     private final TreeProtectionAudit protectionAudit;
     private final DominoManager dominoManager;
+    private boolean inspecting;
     private final Map<UUID, Pending> pending = new HashMap<>();
     private final Map<UUID, Map<String, Long>> lastNotice = new HashMap<>();
     private final Set<Block> reservedBlocks = new HashSet<>();
@@ -158,7 +157,7 @@ public final class TreeFeller implements Listener {
     private void notice(Player player, String key, String message) {
         int seconds = Math.max(0, Math.min(60,
                 plugin.getTreeFellerConfig().getInt("tree-feller.message-repeat-cooldown-seconds", 10)));
-        if (seconds == 0) {
+        if (inspecting || seconds == 0) {
             player.sendMessage(message);
             return;
         }
@@ -201,17 +200,45 @@ public final class TreeFeller implements Listener {
         return attemptHarvest(player, origin, null, session, false);
     }
 
+    /** Performs the same read-only preflight used by the next axe action. */
+    public void debug(Player player, Block origin) {
+        player.sendMessage(ReapwrightChat.PREFIX + " Tree harvest preflight:");
+        boolean previous = inspecting;
+        inspecting = true;
+        try {
+            if (!attemptHarvest(player, origin, null, null, false, true)) {
+                player.sendMessage(ReapwrightChat.PREFIX + " Automatic harvest is unavailable under these conditions.");
+            }
+        } finally {
+            inspecting = previous;
+        }
+    }
+
     private boolean attemptHarvest(Player player, Block origin, BlockBreakEvent event, DominoManager.Session dominoSession, boolean acknowledgedAxeBreak) {
+        return attemptHarvest(player, origin, event, dominoSession, acknowledgedAxeBreak, false);
+    }
+
+    private boolean attemptHarvest(Player player, Block origin, BlockBreakEvent event,
+                                   DominoManager.Session dominoSession, boolean acknowledgedAxeBreak, boolean inspectOnly) {
         if (!plugin.getTreeFellerConfig().getBoolean("tree-feller.enabled", false)) return false;
         boolean domino = dominoSession != null;
         if (!(origin.getType().name().endsWith("_LOG") || origin.getType() == Material.MUSHROOM_STEM
                 || origin.getType()==Material.CRIMSON_STEM || origin.getType()==Material.WARPED_STEM
                 || origin.getType()==Material.MANGROVE_ROOTS
                 || origin.getType()==Material.MUDDY_MANGROVE_ROOTS)
-                || reservedBlocks.contains(origin)) return false;
-        if (!player.hasPermission("reapwright.treefeller") || player.getGameMode() != GameMode.SURVIVAL) return false;
+                || reservedBlocks.contains(origin)) {
+            if (inspectOnly) player.sendMessage("This block is not an available tree trunk or root.");
+            return false;
+        }
+        if (!player.hasPermission("reapwright.treefeller") || player.getGameMode() != GameMode.SURVIVAL) {
+            if (inspectOnly) player.sendMessage("Automatic harvesting requires Survival and reapwright.treefeller.");
+            return false;
+        }
         ItemStack axe = player.getInventory().getItemInMainHand();
-        if (!AXES.contains(axe.getType())) return false;
+        if (!AXES.contains(axe.getType())) {
+            if (inspectOnly) player.sendMessage("Hold an eligible axe to inspect the harvest.");
+            return false;
+        }
 
         // One axe action selects one natural tree, regardless of the legacy
         // connected-structures option. Prevent chain-felling entire dark forests.
@@ -234,6 +261,11 @@ public final class TreeFeller implements Listener {
         TreeInspector.Plan inspected = exotic ? special.inspection()
                 : inspector.plan(origin, plugin.getTreeFellerConfig(), false);
         TreeInspector.Result result = inspected.result();
+        if (inspectOnly) {
+            player.sendMessage("Species: " + result.species() + " | Logs: " + result.logs()
+                    + " | Canopy: " + result.foliage() + " | Construction: " + result.attachments()
+                    + " | Sensitive blocks: " + result.suspiciousBlocks() + " | " + result.reason());
+        }
         if (!result.valid()) {
             if ("MULTIPLE_CONNECTED_TRUNKS".equals(result.reason())) {
                 if (!domino) notice(player, ReapwrightChat.PREFIX + "§e Multiple connected tree trunks detected. "
@@ -258,6 +290,7 @@ public final class TreeFeller implements Listener {
             return false;
         }
         if (result.attachments() > 0) {
+            if (inspectOnly) player.sendMessage("Player-made attachments require a normal single-block break.");
             if (event == null) return false; // Never acknowledge attachments during an automated harvest.
             event.setCancelled(true);
             int seconds = Math.max(1, plugin.getTreeFellerConfig().getInt(
@@ -368,7 +401,7 @@ public final class TreeFeller implements Listener {
         // The scheduled transaction rolls Unbreaking wear once, immediately before
         // harvest. A non-broken axe is sufficient at planning time; no optimistic
         // durability estimate is used to reject enchanted tools here.
-        int remaining = axe.getType().getMaxDurability() - damageable.getDamage();
+        int remaining = ToolWear.maximum(axe) - damageable.getDamage();
         if (remaining < 1) {
             if (!domino) notice(player, ReapwrightChat.PREFIX + "§e This axe has no durability remaining.");
             return false;
@@ -408,8 +441,30 @@ public final class TreeFeller implements Listener {
             }
         }
         if (protectedDenied) {
-            if (!domino) notice(player, ReapwrightChat.PREFIX + "§c Tree crosses protected terrain. Automatic harvesting denied.");
+            if (inspectOnly) {
+                for (Block affected : protectedPlan) {
+                    String owner = protectionAudit.denyingIntegration(player, affected, false);
+                    if (owner != null) {
+                        player.sendMessage(owner + " guards " + affected.getX() + ", " + affected.getY() + ", " + affected.getZ());
+                        break;
+                    }
+                }
+                for (TreeReplanter.Location planting : plantingLocations) {
+                    if (planting.site() == null) continue;
+                    for (Block position : planting.site().positions()) {
+                        String owner = protectionAudit.denyingIntegration(player, position, true);
+                        if (owner != null) player.sendMessage(owner + " denied planting at " + position.getLocation());
+                    }
+                }
+            }
+            if (!domino) notice(player, ReapwrightChat.PREFIX + "§c The tree overlaps a registered sign, gate or location where the requested world change is denied.");
             return false;
+        }
+
+        if (inspectOnly) {
+            player.sendMessage("Eligible to harvest " + logs.size() + " logs and " + foliage.size()
+                    + " foliage blocks. All planned positions passed structure and region checks.");
+            return true;
         }
 
         // Domino uses distinct, independently validated trees. A candidate that resolves
@@ -450,6 +505,7 @@ public final class TreeFeller implements Listener {
             try {
                 Player current = plugin.getServer().getPlayer(owner);
                 if (current == null || !current.isOnline() || !current.getWorld().getUID().equals(world)
+                        || current.getGameMode() != GameMode.SURVIVAL || !current.hasPermission("reapwright.treefeller")
                         || !plugin.getTreeFellerConfig().getBoolean("tree-feller.enabled", false)) return;
                 ItemStack held = current.getInventory().getItemInMainHand();
                 if (!held.isSimilar(toolAtBreak) || held.getAmount() != toolAtBreak.getAmount()
@@ -461,11 +517,9 @@ public final class TreeFeller implements Listener {
                 // with probability level/(level+1). Roll the entire wear budget
                 // *before* touching the world, then debit only removed logs.
                 // This module intentionally never consumes the last point of an axe.
-                final int unbreakingLevel = held.getEnchantmentLevel(Enchantment.UNBREAKING);
-                final boolean[] wearsOnLog = AxeWear.roll(plan.size(), unbreakingLevel,
-                        ThreadLocalRandom.current());
+                final boolean[] wearsOnLog = ToolWear.roll(held, plan.size());
                 final int totalWear = AxeWear.count(wearsOnLog, plan.size());
-                final int durabilityLeft = held.getType().getMaxDurability() - currentDamage.getDamage();
+                final int durabilityLeft = ToolWear.maximum(held) - currentDamage.getDamage();
                 if (durabilityLeft <= 0) {
                     current.sendMessage(ReapwrightChat.PREFIX + "§e Axe has no durability remaining.");
                     return;
@@ -546,244 +600,235 @@ public final class TreeFeller implements Listener {
                     current.sendMessage(ReapwrightChat.PREFIX + "§e Bee nest or Creaking Heart changed before harvesting; cancelled.");
                     return;
                 }
-                int specialRemoved = 0;
-                // Harvest special blocks before their support logs. Natural Creaking
-                // effects are triggered by the actual block break instead of AIR.
-                // This is within the same validated, reserved tree transaction.
-                for (Block specialBlock : (partialForAxe ? List.<Block>of() : specialBlocks.blocks())) {
-                    BlockState beforeSpecial = specialBlock.getState();
-                    if (TreeSpecialBlocks.harvest(specialBlock, toolAtBreak, current)) {
-                        specialRemoved++;
-                        protectionAudit.removed(current, beforeSpecial);
-                    }
-                    else {
-                        current.sendMessage(ReapwrightChat.PREFIX + "§c Special block failed to harvest; remaining tree left intact.");
-                        return;
-                    }
-                }
-                int attempts = 0, removed = 0, failures = 0;
-                int appliedWear = 0;
-                Map<Block, Collection<ItemStack>> pendingDrops = new LinkedHashMap<>();
-                for (Block log : plan.subList(0, logLimit)) {
-                    attempts++;
-                    Collection<ItemStack> calculated = log.getDrops(toolAtBreak, current);
-                    // Preserve each block's location for natural item spawning after removal.
-                    BlockState original = log.getState();
-                    try {
-                        log.setType(Material.AIR, false);
-                        if (log.getType() == Material.AIR) {
-                            removed++;
-                            if (wearsOnLog[attempts - 1]) appliedWear++;
-                            protectionAudit.removed(current, original);
-                            pendingDrops.put(log, calculated);
-                        } else {
-                            failures++;
-                            plugin.getLogger().warning("Tree removal failed at " + original.getLocation());
+                try (HarvestSettlement settlement = new HarvestSettlement(current, held, acknowledgedAxeBreak)) {
+                    int specialRemoved = 0;
+                    // Harvest special blocks before their support logs. Natural Creaking
+                    // effects are triggered by the actual block break instead of AIR.
+                    // This is within the same validated, reserved tree transaction.
+                    for (Block specialBlock : (partialForAxe ? List.<Block>of() : specialBlocks.blocks())) {
+                        BlockState beforeSpecial = specialBlock.getState();
+                        if (TreeSpecialBlocks.harvest(specialBlock, toolAtBreak, current)) {
+                            specialRemoved++;
+                            protectionAudit.removed(current, beforeSpecial);
                         }
-                    } catch (RuntimeException exception) {
-                        failures++;
-                        plugin.getLogger().warning("Tree removal exception at " + original.getLocation()
-                                + ": " + exception.getMessage());
-                    }
-                }
-                // Harvest only foliage in the already validated ownership plan.
-                // Logs are removed first; leaves are removed in the same server tick.
-                int leafAttempts = 0, leafRemoved = 0, leafFailures = 0;
-                for (Block leaf : (removed == plan.size() ? leafPlan : List.<Block>of())) {
-                    if (!matchingHarvestFoliage(leaf, foliageType, mushroom)) {
-                        leafFailures++;
-                        continue;
-                    }
-                    leafAttempts++;
-                    Material foliageTypeForDrop = leaf.getType();
-                    BlockState originalLeaf = leaf.getState();
-                    Collection<ItemStack> calculated = leaf.getDrops(toolAtBreak, current);
-                    try {
-                        leaf.setType(Material.AIR, false);
-                        if (leaf.getType() == Material.AIR) {
-                            leafRemoved++;
-                            protectionAudit.removed(current, originalLeaf);
-                            pendingDrops.put(leaf, saplingDrops.adjust(plugin.getTreeFellerConfig(), result.species(),
-                                    foliageTypeForDrop, toolAtBreak, calculated));
-                        } else {
-                            leafFailures++;
-                            plugin.getLogger().warning("Leaf removal failed at " + leaf.getLocation());
+                        else {
+                            current.sendMessage(ReapwrightChat.PREFIX + "§c Special block failed to harvest; remaining tree left intact.");
+                            return;
                         }
-                    } catch (RuntimeException exception) {
-                        leafFailures++;
-                        plugin.getLogger().warning("Leaf removal exception at " + leaf.getLocation()
-                                + ": " + exception.getMessage());
                     }
-                }
-                // Removing tree blocks with physics disabled intentionally preserves
-                // attached snow layers. Explicitly remove only layers supported by
-                // our validated logs/leaves, never ground snow or full snow blocks.
-                int snowRemoved = 0, snowFailed = 0;
-                if (removed == plan.size() && leafRemoved == leafPlan.size()) {
-                    for (Block snow : snowPlan) {
-                        if (snow.getType() != Material.SNOW) {
-                            snowFailed++;
-                            continue;
-                        }
-                        Collection<ItemStack> calculated = snow.getDrops(toolAtBreak, current);
-                        BlockState originalSnow = snow.getState();
+                    int attempts = 0, removed = 0, failures = 0;
+                    Map<Block, Collection<ItemStack>> pendingDrops = settlement.drops;
+                    for (Block log : plan.subList(0, logLimit)) {
+                        attempts++;
+                        Collection<ItemStack> calculated = log.getDrops(toolAtBreak, current);
+                        // Preserve each block's location for natural item spawning after removal.
+                        BlockState original = log.getState();
                         try {
-                            snow.setType(Material.AIR, false);
-                            if (snow.getType() == Material.AIR) {
-                                snowRemoved++;
-                                protectionAudit.removed(current, originalSnow);
-                                pendingDrops.put(snow, calculated);
-                            } else snowFailed++;
+                            log.setType(Material.AIR, false);
+                            if (log.getType() == Material.AIR) {
+                                removed++;
+                                if (wearsOnLog[attempts - 1]) settlement.wear++;
+                                pendingDrops.put(log, calculated);
+                                protectionAudit.removed(current, original);
+                            } else {
+                                failures++;
+                                plugin.getLogger().warning("Tree removal failed at " + original.getLocation());
+                            }
+                        } catch (TreeProtectionAudit.AuditFailure failure) {
+                            throw failure;
                         } catch (RuntimeException exception) {
-                            snowFailed++;
-                            plugin.getLogger().warning("Snow layer removal exception at "
-                                    + snow.getLocation() + ": " + exception.getMessage());
+                            failures++;
+                            plugin.getLogger().warning("Tree removal exception at " + original.getLocation()
+                                    + ": " + exception.getMessage());
                         }
                     }
-                }
-                int attachmentRemoved = 0, attachmentFailed = 0;
-                if (removed == plan.size() && leafRemoved == leafPlan.size()) {
-                    for (Block attachment : attachmentPlan) {
-                        if (attachment.getType() != attachmentTypes.get(attachment)) {
-                            attachmentFailed++;
+                    // Harvest only foliage in the already validated ownership plan.
+                    // Logs are removed first; leaves are removed in the same server tick.
+                    int leafAttempts = 0, leafRemoved = 0, leafFailures = 0;
+                    for (Block leaf : (removed == plan.size() ? leafPlan : List.<Block>of())) {
+                        if (!matchingHarvestFoliage(leaf, foliageType, mushroom)) {
+                            leafFailures++;
                             continue;
                         }
-                        BlockState originalAttachment = attachment.getState();
+                        leafAttempts++;
+                        Material foliageTypeForDrop = leaf.getType();
+                        BlockState originalLeaf = leaf.getState();
+                        Collection<ItemStack> calculated = saplingDrops.adjust(plugin.getTreeFellerConfig(), result.species(),
+                                foliageTypeForDrop, toolAtBreak, leaf.getDrops(toolAtBreak, current));
                         try {
-                            Collection<ItemStack> calculated = TreeAttachmentStates.drops(
-                                    attachment, attachment.getDrops(toolAtBreak, current));
-                            Material replacement = exotic && attachmentTypes.get(attachment)
-                                    == Material.MUDDY_MANGROVE_ROOTS ? Material.MUD : Material.AIR;
-                            if (exotic && attachmentTypes.get(attachment)==Material.MANGROVE_ROOTS
-                                    && attachment.getBlockData() instanceof Waterlogged wet && wet.isWaterlogged())
-                                replacement=Material.WATER;
-                            // Keep the water source when a hanging propagule was waterlogged.
-                            if (TreeAttachmentStates.isWaterloggedPropagule(attachment))
-                                replacement=Material.WATER;
-                            attachment.setType(replacement,false);
-                            if (attachment.getType() == replacement) {
-                                attachmentRemoved++;
-                                protectionAudit.removed(current, originalAttachment);
-                                if (replacement != Material.AIR) protectionAudit.placed(current, attachment);
-                                pendingDrops.put(attachment, calculated);
-                            } else attachmentFailed++;
-                        } catch (RuntimeException ex) {
-                            attachmentFailed++;
-                            plugin.getLogger().warning("Attachment removal failed at " + attachment.getLocation()
-                                    + ": " + ex.getMessage());
+                            leaf.setType(Material.AIR, false);
+                            if (leaf.getType() == Material.AIR) {
+                                leafRemoved++;
+                                pendingDrops.put(leaf, calculated);
+                                protectionAudit.removed(current, originalLeaf);
+                            } else {
+                                leafFailures++;
+                                plugin.getLogger().warning("Leaf removal failed at " + leaf.getLocation());
+                            }
+                        } catch (TreeProtectionAudit.AuditFailure failure) {
+                            throw failure;
+                        } catch (RuntimeException exception) {
+                            leafFailures++;
+                            plugin.getLogger().warning("Leaf removal exception at " + leaf.getLocation()
+                                    + ": " + exception.getMessage());
                         }
                     }
-                }
-                String replantResult = "disabled";
-                if (replantEnabled && !mushroom && removed == plan.size() && leafRemoved == leafPlan.size()) {
-                    List<String> outcomes=new ArrayList<>();
-                    int index=0;
-                    for (TreeReplanter.Location planting : plantingLocations) {
-                        index++;
-                        String outcome=planting.site()==null ? planting.reason()
-                            : replanter.plant(planting.site(), pendingDrops, current,
-                                plugin.getTreeFellerConfig().getBoolean(
-                                    "tree-feller.experimental-harvesting.replanting.use-inventory-fallback", true),
-                                toolAtBreak.containsEnchantment(Enchantment.SILK_TOUCH)
-                                        && plugin.getTreeFellerConfig().getBoolean("tree-feller.free-silk-touch-replant", true),
-                                protectionAudit);
-                        if (planting.site() == null && planting.reason().startsWith("UNEVEN_2X2_BASE")) {
-                            // Player-only explanation; the terrain is never flattened automatically.
-                            notice(current, "UNEVEN_2X2_BASE", ReapwrightChat.PREFIX + "§e Could not replant this 2×2 tree: "
-                                    + "Minecraft requires all four saplings to be planted at the same Y level. "
-                                    + "The original trunk bases are at different heights.");
-                        }
-                        outcomes.add("tree " + index + ": " + outcome);
-                    }
-                    replantResult = outcomes.isEmpty() ? "skipped (no unambiguous planting anchor)" : String.join("; ", outcomes);
-                } else if (replantEnabled) {
-                    replantResult = mushroom ? "mushroom replanting not yet supported" : "skipped (incomplete harvest)";
-                }
-                for (var entry : pendingDrops.entrySet()) {
-                    for (ItemStack item : entry.getValue()) {
-                        if (!item.getType().isAir() && item.getAmount() > 0) {
-                            entry.getKey().getWorld().dropItemNaturally(entry.getKey().getLocation(), item);
+                    // Removing tree blocks with physics disabled intentionally preserves
+                    // attached snow layers. Explicitly remove only layers supported by
+                    // our validated logs/leaves, never ground snow or full snow blocks.
+                    int snowRemoved = 0, snowFailed = 0;
+                    if (removed == plan.size() && leafRemoved == leafPlan.size()) {
+                        for (Block snow : snowPlan) {
+                            if (snow.getType() != Material.SNOW) {
+                                snowFailed++;
+                                continue;
+                            }
+                            Collection<ItemStack> calculated = snow.getDrops(toolAtBreak, current);
+                            BlockState originalSnow = snow.getState();
+                            try {
+                                snow.setType(Material.AIR, false);
+                                if (snow.getType() == Material.AIR) {
+                                    snowRemoved++;
+                                    pendingDrops.put(snow, calculated);
+                                    protectionAudit.removed(current, originalSnow);
+                                } else snowFailed++;
+                            } catch (TreeProtectionAudit.AuditFailure failure) {
+                                throw failure;
+                            } catch (RuntimeException exception) {
+                                snowFailed++;
+                                plugin.getLogger().warning("Snow layer removal exception at "
+                                        + snow.getLocation() + ": " + exception.getMessage());
+                            }
                         }
                     }
-                }
-                // Bonus loot is independent of vanilla block drops and rolls once
-                // per fully successful tree, never once per log or leaf.
-                if (removed == plan.size() && leafRemoved == leafPlan.size()
-                        && attachmentRemoved == attachmentPlan.size()
-                        && snowRemoved == snowPlan.size()
-                        && specialRemoved == specialBlocks.blocks().size()) {
-                    for (ItemStack bonus : bonusLoot.roll(plugin.getTreeFellerConfig(), result.species(), toolAtBreak)) {
-                        origin.getWorld().dropItemNaturally(origin.getLocation(), bonus);
+                    int attachmentRemoved = 0, attachmentFailed = 0;
+                    if (removed == plan.size() && leafRemoved == leafPlan.size()) {
+                        for (Block attachment : attachmentPlan) {
+                            if (attachment.getType() != attachmentTypes.get(attachment)) {
+                                attachmentFailed++;
+                                continue;
+                            }
+                            BlockState originalAttachment = attachment.getState();
+                            try {
+                                Collection<ItemStack> calculated = TreeAttachmentStates.drops(
+                                        attachment, attachment.getDrops(toolAtBreak, current));
+                                Material replacement = exotic && attachmentTypes.get(attachment)
+                                        == Material.MUDDY_MANGROVE_ROOTS ? Material.MUD : Material.AIR;
+                                if (exotic && attachmentTypes.get(attachment)==Material.MANGROVE_ROOTS
+                                        && attachment.getBlockData() instanceof Waterlogged wet && wet.isWaterlogged())
+                                    replacement=Material.WATER;
+                                // Keep the water source when a hanging propagule was waterlogged.
+                                if (TreeAttachmentStates.isWaterloggedPropagule(attachment))
+                                    replacement=Material.WATER;
+                                attachment.setType(replacement,false);
+                                if (attachment.getType() == replacement) {
+                                    attachmentRemoved++;
+                                    pendingDrops.put(attachment, calculated);
+                                    protectionAudit.removed(current, originalAttachment);
+                                    if (replacement != Material.AIR) protectionAudit.placed(current, attachment);
+                                } else attachmentFailed++;
+                            } catch (TreeProtectionAudit.AuditFailure failure) {
+                                throw failure;
+                            } catch (RuntimeException ex) {
+                                attachmentFailed++;
+                                plugin.getLogger().warning("Attachment removal failed at " + attachment.getLocation()
+                                        + ": " + ex.getMessage());
+                            }
+                        }
                     }
-                }
-                // Mangrove removal uses the same orphan leaf/vine repair as
-                // ordinary trees. This was previously skipped for all exotic
-                // trees, leaving unsupported Mangrove vine curtains behind.
-                if (!mushroom && (!exotic || result.species().equals("MANGROVE"))
-                        && removed == plan.size() && leafRemoved == leafPlan.size()) {
-                    orphanLeafCleanup.schedule(current, plan, leafPlan);
-                }
-                if (removed > 0) {
-                    // Debited only for logs actually removed. Wear for a failed
-                    // log is not charged, even if its precomputed roll was true.
-                    if (appliedWear > 0) {
-                        int newDamage = currentDamage.getDamage() + appliedWear;
-                        if (newDamage >= held.getType().getMaxDurability()) {
-                            current.getInventory().setItemInMainHand(null);
-                            current.getWorld().playSound(current.getLocation(), Sound.ENTITY_ITEM_BREAK, 1f, 1f);
+                    String replantResult = "disabled";
+                    if (replantEnabled && !mushroom && removed == plan.size() && leafRemoved == leafPlan.size()) {
+                        List<String> outcomes=new ArrayList<>();
+                        int index=0;
+                        for (TreeReplanter.Location planting : plantingLocations) {
+                            index++;
+                            String outcome=planting.site()==null ? planting.reason()
+                                : replanter.plant(planting.site(), pendingDrops, current,
+                                    plugin.getTreeFellerConfig().getBoolean(
+                                        "tree-feller.experimental-harvesting.replanting.use-inventory-fallback", true),
+                                    toolAtBreak.containsEnchantment(Enchantment.SILK_TOUCH)
+                                            && plugin.getTreeFellerConfig().getBoolean("tree-feller.free-silk-touch-replant", true),
+                                    protectionAudit);
+                            if (planting.site() == null && planting.reason().startsWith("UNEVEN_2X2_BASE")) {
+                                // Player-only explanation; the terrain is never flattened automatically.
+                                notice(current, "UNEVEN_2X2_BASE", ReapwrightChat.PREFIX + "§e Could not replant this 2×2 tree: "
+                                        + "Minecraft requires all four saplings to be planted at the same Y level. "
+                                        + "The original trunk bases are at different heights.");
+                            }
+                            outcomes.add("tree " + index + ": " + outcome);
+                        }
+                        replantResult = outcomes.isEmpty() ? "skipped (no unambiguous planting anchor)" : String.join("; ", outcomes);
+                    } else if (replantEnabled) {
+                        replantResult = mushroom ? "mushroom replanting not yet supported" : "skipped (incomplete harvest)";
+                    }
+                    settlement.close();
+                    // Bonus loot is independent of vanilla block drops and rolls once
+                    // per fully successful tree, never once per log or leaf.
+                    if (removed == plan.size() && leafRemoved == leafPlan.size()
+                            && attachmentRemoved == attachmentPlan.size()
+                            && snowRemoved == snowPlan.size()
+                            && specialRemoved == specialBlocks.blocks().size()) {
+                        for (ItemStack bonus : bonusLoot.roll(plugin.getTreeFellerConfig(), result.species(), toolAtBreak)) {
+                            origin.getWorld().dropItemNaturally(origin.getLocation(), bonus);
+                        }
+                    }
+                    // Mangrove removal uses the same orphan leaf/vine repair as
+                    // ordinary trees. This was previously skipped for all exotic
+                    // trees, leaving unsupported Mangrove vine curtains behind.
+                    if (!mushroom && (!exotic || result.species().equals("MANGROVE"))
+                            && removed == plan.size() && leafRemoved == leafPlan.size()) {
+                        orphanLeafCleanup.schedule(current, plan, leafPlan);
+                    }
+                    // Keep player-facing safety notices even when diagnostics are disabled.
+                    // The axe-break warning above already explains an intentional partial harvest.
+                    if (partialForAxe) {
+                        boolean axeBroke = current.getInventory().getItemInMainHand().getType().isAir();
+                        current.sendMessage(ReapwrightChat.PREFIX + "§e " + (axeBroke ? "Axe broke" : "Partial harvest")
+                                + ": " + removed + "/" + plan.size()
+                                + " logs harvested. No bonus loot or replanting.");
+                    }
+                    boolean debugMessages = plugin.getTreeFellerConfig().getBoolean("tree-feller.debug-messages", false);
+                    if (debugMessages) {
+                        if (replantEnabled) current.sendMessage(ReapwrightChat.PREFIX + "§b Replanting: " + replantResult + ".");
+                        if (!specialBlocks.blocks().isEmpty()) current.sendMessage(ReapwrightChat.PREFIX + "§b Special blocks harvested: " + specialRemoved + ".");
+                        current.sendMessage(ReapwrightChat.PREFIX + "§b Tree Feller: connected trees=" + treeCount + "; planned=" + plan.size()
+                                + ", attempted=" + attempts + ", removed=" + removed
+                                + ", failed=" + failures + "; leaves planned=" + leafPlan.size()
+                                + ", attempted=" + leafAttempts + ", removed=" + leafRemoved
+                                + ", failed=" + leafFailures + "; snow layers planned="
+                                + snowPlan.size() + ", removed=" + snowRemoved + ", failed=" + snowFailed
+                                + "; orphan leaves added=" + orphanCount + "; attachments planned=" + attachmentPlan.size() + ", removed="
+                                + attachmentRemoved + ", failed=" + attachmentFailed + ".");
+                    }
+                    if (removed == plan.size() && leafRemoved == leafPlan.size()
+                            && activeDominoSession != null) {
+                        dominoManager.completed(activeDominoSession, neighbouringTreeCandidates);
+                    } else if (activeDominoSession != null) {
+                        dominoManager.failed(activeDominoSession);
+                    }
+                    if (debugMessages) {
+                        if (removed == plan.size()) {
+                            if (leafRemoved == leafPlan.size()) {
+                                current.sendMessage(ReapwrightChat.PREFIX + "§a Removed all planned logs ("
+                                        + result.diagonalBranches() + " diagonal branches) and "
+                                        + leafRemoved + " owned leaves instantly.");
+                            } else {
+                                current.sendMessage(ReapwrightChat.PREFIX + "§c INCOMPLETE_FOLIAGE_HARVEST: "
+                                        + (leafPlan.size() - leafRemoved) + " leaves remain or failed.");
+                            }
                         } else {
-                            currentDamage.setDamage(newDamage);
-                            held.setItemMeta(currentDamage);
-                            current.getInventory().setItemInMainHand(held);
+                            current.sendMessage(ReapwrightChat.PREFIX + "§c INCOMPLETE_HARVEST: "
+                                    + (plan.size() - removed) + " planned logs remain or failed.");
                         }
+                    } else if (!partialForAxe && removed != plan.size()) {
+                        // Unexpected incomplete harvest is operationally important, not debug noise.
+                        current.sendMessage(ReapwrightChat.PREFIX + "§c Tree harvesting was incomplete; some logs remain.");
+                    } else if (!partialForAxe && leafRemoved != leafPlan.size()) {
+                        current.sendMessage(ReapwrightChat.PREFIX + "§e Tree felled, but some foliage could not be removed.");
                     }
-                }
-                // Keep player-facing safety notices even when diagnostics are disabled.
-                // The axe-break warning above already explains an intentional partial harvest.
-                if (partialForAxe) {
-                    boolean axeBroke = current.getInventory().getItemInMainHand().getType().isAir();
-                    current.sendMessage(ReapwrightChat.PREFIX + "§e " + (axeBroke ? "Axe broke" : "Partial harvest")
-                            + ": " + removed + "/" + plan.size()
-                            + " logs harvested. No bonus loot or replanting.");
-                }
-                boolean debugMessages = plugin.getTreeFellerConfig().getBoolean("tree-feller.debug-messages", false);
-                if (debugMessages) {
-                    if (replantEnabled) current.sendMessage(ReapwrightChat.PREFIX + "§b Replanting: " + replantResult + ".");
-                    if (!specialBlocks.blocks().isEmpty()) current.sendMessage(ReapwrightChat.PREFIX + "§b Special blocks harvested: " + specialRemoved + ".");
-                    current.sendMessage(ReapwrightChat.PREFIX + "§b Tree Feller: connected trees=" + treeCount + "; planned=" + plan.size()
-                            + ", attempted=" + attempts + ", removed=" + removed
-                            + ", failed=" + failures + "; leaves planned=" + leafPlan.size()
-                            + ", attempted=" + leafAttempts + ", removed=" + leafRemoved
-                            + ", failed=" + leafFailures + "; snow layers planned="
-                            + snowPlan.size() + ", removed=" + snowRemoved + ", failed=" + snowFailed
-                            + "; orphan leaves added=" + orphanCount + "; attachments planned=" + attachmentPlan.size() + ", removed="
-                            + attachmentRemoved + ", failed=" + attachmentFailed + ".");
-                }
-                if (removed == plan.size() && leafRemoved == leafPlan.size()
-                        && activeDominoSession != null) {
-                    dominoManager.completed(activeDominoSession, neighbouringTreeCandidates);
-                } else if (activeDominoSession != null) {
-                    dominoManager.failed(activeDominoSession);
-                }
-                if (debugMessages) {
-                    if (removed == plan.size()) {
-                        if (leafRemoved == leafPlan.size()) {
-                            current.sendMessage(ReapwrightChat.PREFIX + "§a Removed all planned logs ("
-                                    + result.diagonalBranches() + " diagonal branches) and "
-                                    + leafRemoved + " owned leaves instantly.");
-                        } else {
-                            current.sendMessage(ReapwrightChat.PREFIX + "§c INCOMPLETE_FOLIAGE_HARVEST: "
-                                    + (leafPlan.size() - leafRemoved) + " leaves remain or failed.");
-                        }
-                    } else {
-                        current.sendMessage(ReapwrightChat.PREFIX + "§c INCOMPLETE_HARVEST: "
-                                + (plan.size() - removed) + " planned logs remain or failed.");
-                    }
-                } else if (!partialForAxe && removed != plan.size()) {
-                    // Unexpected incomplete harvest is operationally important, not debug noise.
-                    current.sendMessage(ReapwrightChat.PREFIX + "§c Tree harvesting was incomplete; some logs remain.");
-                } else if (!partialForAxe && leafRemoved != leafPlan.size()) {
-                    current.sendMessage(ReapwrightChat.PREFIX + "§e Tree felled, but some foliage could not be removed.");
+                } catch (TreeProtectionAudit.AuditFailure error) {
+                    plugin.getLogger().log(java.util.logging.Level.SEVERE, "Tree harvest stopped after audit failure", error);
+                    current.sendMessage(ReapwrightChat.PREFIX + "§c Harvest stopped because CoreProtect could not record a change.");
                 }
             } finally {
                 if (activeDominoSession != null) dominoManager.releaseIfPending(activeDominoSession);

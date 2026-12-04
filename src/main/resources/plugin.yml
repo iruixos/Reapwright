@@ -1,15 +1,15 @@
 name: Reapwright
-version: '2.1.1'
+version: '2.3.2'
 main: com.iruixos.reapwright.ReapwrightPlugin
 api-version: '26.3'
 author: iruixos
 folia-supported: false
-softdepend: [WorldGuard, CoreProtect, Veinminer]
-description: Near-vanilla crop harvesting, tree felling and optional mining bonus loot.
+softdepend: [WorldEdit, WorldGuard, CoreProtect, Veinminer, WayBridge, Nexora]
+description: Near-vanilla crop harvesting, tree felling, mining bonus loot and shared campfire cooking.
 commands:
   reapwright:
     description: Reapwright administration
-    usage: /reapwright reload | tree debug
+    usage: /reapwright recipes | reload | tree debug | mining status | mining inspect
 permissions:
   reapwright.use:
     description: Allows harvesting with supported hoes
@@ -20,6 +20,9 @@ permissions:
   reapwright.mining:
     description: Allows bonus loot from configured rock mining when enabled
     default: true
+  reapwright.hearthkeeper:
+    description: Allows cooking, inspecting and serving food at shared Hearthkeeper pots
+    default: true
   reapwright.admin:
-    description: Allows reloading Reapwright configuration
+    description: Allows reloading configuration, inspecting Mining origins and viewing diagnostics
     default: op

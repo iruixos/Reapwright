@@ -33,6 +33,30 @@ public final class ConfigVersionComments {
         }
     }
 
+    /** Append new settings without reserializing the administrator's original tables or comments. */
+    public static void addSection(YamlConfiguration config, String key, java.util.Map<String, Object> values,
+                                  Path file, String version) throws IOException {
+        var fragment = new YamlConfiguration();
+        fragment.createSection(key, values);
+        String original = Files.readString(file);
+        String newline = original.contains("\r\n") ? "\r\n" : "\n";
+        String addition = fragment.saveToString().replace("\n", newline);
+        String merged = original.replaceFirst("(?m)^\\.\\.\\.[ \\t]*(?:\\r?\\n)?\\z", "") + newline + addition;
+        var check = new YamlConfiguration();
+        check.options().pathSeparator(config.options().pathSeparator());
+        try {
+            check.loadFromString(merged);
+            if (!check.isConfigurationSection(key)) throw new org.bukkit.configuration.InvalidConfigurationException(key);
+        } catch (org.bukkit.configuration.InvalidConfigurationException unusualLayout) {
+            // A flow-style root mapping cannot be extended by appending a block mapping.
+            config.createSection(key, values);
+            write(file, withVersions(config.saveToString(), creationVersion(original), version));
+            return;
+        }
+        write(file, withVersions(merged, creationVersion(original), version));
+        config.createSection(key, values);
+    }
+
     static void copyAsNew(Path source, Path destination, String version) throws IOException {
         write(destination, withVersions(Files.readString(source), version, version));
     }

@@ -207,6 +207,8 @@ final class TreeReplanter {
                         return "Nylium restoration failed";
                     restoredNylium = true;
                     audit.changed(player, beforeSoil, soil);
+                } catch (TreeProtectionAudit.AuditFailure failure) {
+                    throw failure;
                 } catch (RuntimeException ex) {
                     return "Nylium restoration failed: " + ex.getMessage();
                 }
@@ -244,8 +246,7 @@ final class TreeReplanter {
                 pos.setType(Material.AIR, false);
             return "placement failed: " + ex.getMessage() + restorationNote;
         }
-        // Log placements only once the complete verified footprint has been planted.
-        for (Block pos : placed) audit.placed(player, pos);
+        // Settle the material cost of verified placements before calling any external audit hook.
         int take = fromDrops;
         for (Collection<ItemStack> items : drops.values()) {
             java.util.Iterator<ItemStack> iter = items.iterator();
@@ -267,6 +268,7 @@ final class TreeReplanter {
             else stack.setAmount(stack.getAmount() - n);
             debit -= n;
         }
+        for (Block pos : placed) audit.placed(player, pos);
         if (freeNetherReplant)
             return "replanted 1 " + selected + " (free Nether fungus replant)" + restorationNote;
         if (freeSilkReplant)

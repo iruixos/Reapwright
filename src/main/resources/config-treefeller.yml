@@ -21,7 +21,7 @@ tree-feller:
   # UNVERIFIED optional integrations: opt in only after testing on a backup world.
   # SAFETY: If WorldGuard/CoreProtect is installed but its integration is disabled,
   # Tree Feller refuses automatic harvesting (it will NOT bypass protected regions
-  # or make unlogged changes). Ordinary crop harvesting remains available.
+  # or make unlogged changes). Crop harvesting uses separate per-cell checks.
   integrations:
     worldguard: false
     coreprotect: false

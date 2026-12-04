@@ -86,11 +86,12 @@ final class OrphanLeafCleanup {
 
     private void step() {
         tick++;
+        int share = BLOCKS_PER_TICK / Math.max(1, jobs.size());
         Iterator<Job> it = jobs.iterator();
         while (it.hasNext()) {
             Job job = it.next();
             if (job.scanning) {
-                scanBatch(job);
+                scanSafely(job, share, it);
                 continue;
             }
             if (tick < job.nextTick) continue;
@@ -107,7 +108,7 @@ final class OrphanLeafCleanup {
             job.scanning = true;
             job.cursor = 0;
             job.activeBox = job.box;
-            scanBatch(job);
+            scanSafely(job, share, it);
         }
         if (jobs.isEmpty() && ticker != null) {
             ticker.cancel();
@@ -115,14 +116,27 @@ final class OrphanLeafCleanup {
         }
     }
 
-    private void scanBatch(Job job) {
+    private void scanSafely(Job job, int budget, Iterator<Job> iterator) {
+        try {
+            scanBatch(job, budget);
+        } catch (TreeProtectionAudit.AuditFailure error) {
+            plugin.getLogger().severe(error.getMessage() + "; leaf cleanup stopped.");
+            iterator.remove();
+        }
+    }
+
+    private void scanBatch(Job job, int budget) {
         Box area = job.activeBox;
         int width = area.maxX - area.minX + 1;
         int depth = area.maxZ - area.minZ + 1;
         int layerSize = width * depth;
         long volume = area.volume();
+        Player owner = plugin.getServer().getPlayer(job.owner);
+        if (owner == null || !owner.isOnline() || !audit.ready()) {
+            job.cursor = volume;
+        }
         int inspected = 0;
-        while (job.cursor < volume && inspected++ < BLOCKS_PER_TICK) {
+        while (job.cursor < volume && inspected++ < budget) {
             long index = job.cursor++;
             int y = area.minY + (int)(index / layerSize);
             int remainder = (int)(index % layerSize);
@@ -130,12 +144,10 @@ final class OrphanLeafCleanup {
             int z = area.minZ + remainder / width;
             if (!job.world.isChunkLoaded(x >> 4, z >> 4)) continue;
             Block block = job.world.getBlockAt(x, y, z);
-            Player owner = plugin.getServer().getPlayer(job.owner);
-            if (owner == null || !owner.isOnline() || !audit.ready() || !audit.canModify(owner, block)) continue;
             if (block.getType() == Material.VINE) {
                 // Vines have no leaf-like decay flag. Only break truly unattached
                 // hanging vines; allow vanilla physics to update neighbours.
-                if (vineSupport(block) == Support.UNSUPPORTED) {
+                if (vineSupport(block) == Support.UNSUPPORTED && audit.canModify(owner, block)) {
                     BlockState original = block.getState();
                     block.setType(Material.AIR, true);
                     if (block.getType() == Material.AIR) {
@@ -145,10 +157,11 @@ final class OrphanLeafCleanup {
                 }
                 continue;
             }
-            if (!(block.getBlockData() instanceof Leaves data) || data.isPersistent()) continue;
+            if (!org.bukkit.Tag.LEAVES.isTagged(block.getType()) || !(block.getBlockData() instanceof Leaves data)
+                    || data.isPersistent() || data.getDistance() == 7) continue;
             Support support = supportedBySurvivingLog(block);
             if (support != Support.UNSUPPORTED) continue;
-            if (data.getDistance() != 7 && audit.canPlace(owner, block)) {
+            if (audit.canModify(owner, block) && audit.canPlace(owner, block)) {
                 data.setDistance(7);
                 // Let vanilla physics and random ticks handle natural decay.
                 // Never overwrite player-placed leaves or force-delete blocks.

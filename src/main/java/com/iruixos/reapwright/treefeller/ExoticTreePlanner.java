@@ -134,7 +134,7 @@ final class ExoticTreePlanner {
         if(logs.size()<4)return reject("EXOTIC_TRUNK_TOO_SMALL");
         Set<Block> foliage=new LinkedHashSet<>();
         String mangroveDiagnostics=null;
-        if(harvestFoliage){
+        {
             ArrayDeque<Block> frontier=new ArrayDeque<>();
             for(Block t:logs)for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)for(int y=-2;y<=3;y++){
                 Block b=t.getRelative(x,y,z);
@@ -186,7 +186,8 @@ final class ExoticTreePlanner {
                 }
             }
         }
-        Set<Block> supports=new LinkedHashSet<>(logs);supports.addAll(foliage);
+        Set<Block> supports=new LinkedHashSet<>(logs);
+        if (harvestFoliage) supports.addAll(foliage);
         if(mangrove){
             // Moss carpets generated on top of mangrove foliage/logs can remain
             // floating when those supporting blocks are removed without physics.
@@ -266,10 +267,20 @@ final class ExoticTreePlanner {
         TreeReplanter.Location planting=plant==null
             ? new TreeReplanter.Location(null,"NO_VALID_EXOTIC_REPLANT_BASE")
             : new TreeReplanter.Location(new TreeReplanter.Site(List.of(plant),Map.of(plant,ground),item),"READY");
-        TreeInspector.Result result=new TreeInspector.Result(species,logs.size(),foliage.size(),false,true,
-            "VALID_EXOTIC_TREE",0,0,0,0,0,0);
-        return new Selection(new TreeInspector.Plan(result,logs,plant==null?List.of():List.of(plant),Set.of()),
-            Set.copyOf(foliage),Map.copyOf(attachments),planting,null,mangroveDiagnostics);
+        Set<Block> constructed = new HashSet<>(), hazards = new HashSet<>();
+        for (Block log : logs) {
+            for (BlockFace face : FACES) {
+                Block neighbor = log.getRelative(face);
+                if (!loaded(neighbor)) return reject("UNLOADED_EXOTIC_ATTACHMENT_CHUNK");
+                Material material = neighbor.getType();
+                if (TreeInspector.hardHazard(material)) hazards.add(neighbor);
+                else if (TreeInspector.construction(material)) constructed.add(neighbor);
+            }
+        }
+        TreeInspector.Result result = new TreeInspector.Result(species, logs.size(), foliage.size(), false,
+                true, "VALID_EXOTIC_TREE", 0, 0, 0, constructed.size(), 0, hazards.size());
+        return new Selection(new TreeInspector.Plan(result, logs, plant == null ? List.of() : List.of(plant), Set.of()),
+                harvestFoliage ? Set.copyOf(foliage) : Set.of(), Map.copyOf(attachments), planting, null, mangroveDiagnostics);
     }
     /**
      * Detect naturally generated Mangrove log islands in the original (unmodified)

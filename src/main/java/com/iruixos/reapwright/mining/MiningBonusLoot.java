@@ -35,14 +35,15 @@ import java.util.function.Consumer;
 
 /**
  * Bonus items are generated from the vanilla and Veinminer drop events.
- * IMPORTANT: this does not establish whether a block is world-generated.
+ * The origin decision belongs to the individual block, independent of the player or starting pickaxe.
  */
 public final class MiningBonusLoot implements Listener {
     private static final String CONFIG_FILE = "config-mining.yml";
     private static final String LEGACY_FORTUNE_KEY = "fortune-quantity-bonus-per-level";
     private static final List<String> FORTUNE_TIERS = List.of("I", "II", "III");
-    private static final List<Double> DEFAULT_FORTUNE_MULTIPLIERS = List.of(1.0, 1.25, 1.667, 2.0);
+    private static final List<Double> DEFAULT_FORTUNE_MULTIPLIERS = List.of(1.0, 1.333, 1.667, 2.0);
     private final ReapwrightPlugin plugin;
+    private final MiningOrigins origins;
     private boolean enabled;
     private boolean bonusLootEnabled;
     private boolean diamond;
@@ -51,10 +52,11 @@ public final class MiningBonusLoot implements Listener {
     private Map<World.Environment, Map<Material, List<Reward>>> environmentRewards = Map.of();
     private Map<String, Map<Material, List<Reward>>> worldRewards = Map.of();
 
-    private final Map<ManualBreak, MiningTool> manualTools = new HashMap<>();
+    private final Map<ManualBreak, ManualReward> manualTools = new HashMap<>();
     private int manualToolsTick;
 
     private record ManualBreak(UUID player, Location block) {}
+    private record ManualReward(MiningTool tool, MiningOrigin origin) {}
 
     record MiningTool(Material material, int fortune, boolean silkTouch) {
         static MiningTool capture(ItemStack item) {
@@ -67,7 +69,9 @@ public final class MiningBonusLoot implements Listener {
 
     public MiningBonusLoot(ReapwrightPlugin plugin) {
         this.plugin = plugin;
+        this.origins = new MiningOrigins(plugin);
         reload();
+        origins.start();
     }
 
     public void reload() {
@@ -80,6 +84,19 @@ public final class MiningBonusLoot implements Listener {
                 plugin.saveResource(CONFIG_FILE, false);
             }
             config.load(file);
+            if (!config.contains("origin-tracking")) {
+                try (var stream = plugin.getResource(CONFIG_FILE)) {
+                    if (stream == null) throw new IOException("Bundled Mining defaults are missing");
+                    var defaults = new YamlConfiguration();
+                    defaults.load(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8));
+                    var section = defaults.getConfigurationSection("origin-tracking");
+                    if (section == null) throw new IOException("Bundled origin-tracking defaults are missing");
+                    ConfigVersionComments.addSection(config, "origin-tracking", section.getValues(false),
+                            file.toPath(), plugin.getPluginMeta().getVersion());
+                }
+            } else if (!config.isConfigurationSection("origin-tracking")) {
+                throw new InvalidConfigurationException("origin-tracking must be a YAML section");
+            }
             ConfigVersionComments.ensure(file.toPath(), plugin.getPluginMeta().getVersion(), plugin.getLogger());
         } catch (IOException | InvalidConfigurationException error) {
             enabled = false;
@@ -147,6 +164,8 @@ public final class MiningBonusLoot implements Listener {
         worldRewards = nextWorlds;
         enabled = nextEnabled;
         bonusLootEnabled = nextBonusLootEnabled;
+        manualTools.clear();
+        origins.configure(config.getConfigurationSection("origin-tracking"), isBonusLootActive());
         logStatus(nextBlocks.size());
     }
 
@@ -240,6 +259,19 @@ public final class MiningBonusLoot implements Listener {
     private static final EnumSet<Material> NETHER_ORES = EnumSet.of(
             Material.NETHER_GOLD_ORE, Material.NETHER_QUARTZ_ORE, Material.ANCIENT_DEBRIS);
 
+    static boolean tracked(Material material) {
+        return material != null && (ALLOWED_ROCKS.contains(material) || OVERWORLD_ORES.contains(material) || NETHER_ORES.contains(material));
+    }
+
+    MiningOrigin origin(org.bukkit.block.Block block) { return origins.origin(block); }
+    public void showOriginStatus(org.bukkit.command.CommandSender sender) {
+        sender.sendMessage("Mining module " + (enabled ? "enabled" : "disabled")
+                + ", bonus loot " + (bonusLootEnabled ? "enabled" : "disabled") + ".");
+        origins.status(sender);
+    }
+    public void inspectOrigin(Player player) { origins.inspect(player); }
+    public void stop() { origins.stop(); }
+
     boolean isBonusLootActive() {
         return enabled && bonusLootEnabled;
     }
@@ -253,32 +285,44 @@ public final class MiningBonusLoot implements Listener {
             manualToolsTick = tick;
         }
         Player player = event.getPlayer();
-        manualTools.put(new ManualBreak(player.getUniqueId(), event.getBlock().getLocation()),
-                MiningTool.capture(player.getInventory().getItemInMainHand()));
+        MiningTool tool = MiningTool.capture(player.getInventory().getItemInMainHand());
+        if (eligiblePlayerAndTool(player, tool) && rewardsMaterial(event.getBlock().getWorld(), event.getBlock().getType()))
+            manualTools.put(new ManualBreak(player.getUniqueId(), event.getBlock().getLocation()),
+                    new ManualReward(tool, origin(event.getBlock())));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockDrops(BlockDropItemEvent event) {
         if (!isBonusLootActive() || manualToolsTick != Bukkit.getCurrentTick()) return;
         // Paper has already applied durability by the time the drop event fires.
-        MiningTool tool = manualTools.remove(new ManualBreak(event.getPlayer().getUniqueId(),
+        ManualReward pending = manualTools.remove(new ManualBreak(event.getPlayer().getUniqueId(),
                 event.getBlock().getLocation()));
-        if (tool == null || event.getItems().isEmpty()) return;
+        if (pending == null || event.getItems().isEmpty()) return;
         addRewards(event.getPlayer(), event.getBlock().getWorld(), event.getBlockState().getType(),
-                tool, reward -> event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), reward));
+                pending.tool(), pending.origin(), MiningOrigins.Route.MANUAL,
+                reward -> event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), reward));
     }
 
-    void addRewards(Player player, World world, Material material, MiningTool tool, Consumer<ItemStack> addItem) {
-        // Ancient Debris drops itself even without Silk Touch and can be placed and mined repeatedly.
-        if (!isBonusLootActive() || tool.silkTouch() || material == Material.ANCIENT_DEBRIS) return;
-        if (player.getGameMode() != GameMode.SURVIVAL || !player.hasPermission("reapwright.mining")) return;
-        Map<Material, List<Reward>> tableByBlock = worldRewards.get(world.getName());
-        if (tableByBlock == null) tableByBlock = environmentRewards.get(world.getEnvironment());
-        if (tableByBlock == null) return;
-        List<Reward> table = tableByBlock.get(material);
-        if (table == null || table.isEmpty()) return;
-        if (!(tool.material() == Material.DIAMOND_PICKAXE && diamond
-                || tool.material() == Material.NETHERITE_PICKAXE && netherite)) return;
+    boolean eligiblePlayerAndTool(Player player, MiningTool tool) {
+        return isBonusLootActive() && !tool.silkTouch() && player.getGameMode() == GameMode.SURVIVAL
+                && player.hasPermission("reapwright.mining")
+                && ((tool.material() == Material.DIAMOND_PICKAXE && diamond)
+                    || (tool.material() == Material.NETHERITE_PICKAXE && netherite));
+    }
+
+    Map<Material, List<Reward>> rewardsFor(World world) {
+        return worldRewards.getOrDefault(world.getName(),
+                environmentRewards.getOrDefault(world.getEnvironment(), Map.of()));
+    }
+
+    boolean rewardsMaterial(World world, Material material) {
+        return material != Material.ANCIENT_DEBRIS && !rewardsFor(world).getOrDefault(material, List.of()).isEmpty();
+    }
+
+    void addRewards(Player player, World world, Material material, MiningTool tool, MiningOrigin origin,
+                    MiningOrigins.Route route, Consumer<ItemStack> addItem) {
+        if (!eligiblePlayerAndTool(player, tool) || !rewardsMaterial(world, material) || !origins.allow(origin, route)) return;
+        List<Reward> table = rewardsFor(world).get(material);
         double multiplier = fortuneMultipliers.get(tool.fortune());
         for (Reward reward : table) {
             if (ThreadLocalRandom.current().nextDouble(100.0) >= reward.chancePercent()) continue;

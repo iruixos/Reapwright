@@ -110,7 +110,7 @@ public final class TreeInspector {
             && Math.abs(origin.getZ()-b.getZ()) <= radius && !outsideOtherTree(b);
     }
     private boolean loaded(Block b) { return b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4); }
-    private boolean construction(Material material) {
+    static boolean construction(Material material) {
         String n = material.name();
         if (NATURAL_ATTACHMENTS.contains(n) || n.endsWith("_LEAVES") || n.endsWith("_LOG")
             || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE")
@@ -124,7 +124,7 @@ public final class TreeInspector {
                 "SMOKER", "LECTERN", "CRAFTING_TABLE", "LANTERN", "SOUL_LANTERN", "ITEM_FRAME",
                 "GLOW_ITEM_FRAME", "DECORATED_POT", "DISPENSER", "DROPPER", "BREWING_STAND").contains(n);
     }
-    private boolean hardHazard(Material material) {
+    static boolean hardHazard(Material material) {
         String n = material.name();
         return n.equals("CHEST")
             || n.equals("TRAPPED_CHEST") || n.equals("BARREL") || n.equals("HOPPER")

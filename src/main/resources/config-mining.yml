@@ -6,10 +6,20 @@
 # Bonus rolls do not replace or modify vanilla block drops.
 # Tools with Silk Touch never earn mining bonuses.
 # Mining compatibility with WorldGuard is untested. Use at your own risk.
-# WARNING: Block material alone cannot prove that a block was naturally generated.
-# Player-placed and regenerated blocks of the same material can also qualify.
-# Do not enable this on an economy server without additional provenance controls.
+# Audit counts eligible breaks by origin. Enforce withholds only Reapwright's bonus.
 enabled: false
+
+# Mining origin checks also run for Veinminer's extra blocks.
+origin-tracking:
+  # audit counts proposed decisions and pays existing rewards. enforce applies the decisions.
+  mode: audit
+  # Use bounded background reads when a player approaches or mines existing terrain.
+  coreprotect-history: true
+  # Enable only for worlds with continuous, retained CoreProtect logging from creation.
+  # False still recognizes recorded changes. Unverified old terrain gets ordinary loot in enforce mode.
+  trust-day-one-history: true
+  # Maximum records per query. Busy areas are retried in smaller squares.
+  max-history-rows: 4096
 
 # Toggle bonus loot while keeping the Mining module enabled.
 bonus-loot:
@@ -24,7 +34,7 @@ eligible-tools:
 # Multipliers apply to successful drop quantities. Fractions use randomized rounding.
 # Fortune does not change the chance of a successful roll.
 fortune-quantity-multipliers:
-  I: 1.25
+  I: 1.333
   II: 1.667
   III: 2.0
 
@@ -211,7 +221,7 @@ ore-drops:
       GOLD_NUGGET:            {chance: 5.0, min: 9, max: 18}
     NETHER_QUARTZ_ORE:
       QUARTZ:                 {chance: 5.0, min: 9, max: 18}
-    ANCIENT_DEBRIS: {} # Bonuses are suspended until player-placed blocks can be tracked.
+    ANCIENT_DEBRIS: {} # Bonuses remain suspended during the origin-tracking development rollout.
 
 # Optional exact world names. Each entry replaces both environment tables and can list stone and ore blocks.
 # An empty world table disables mining bonus loot in that world.
