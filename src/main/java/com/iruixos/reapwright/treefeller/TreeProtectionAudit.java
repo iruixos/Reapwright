@@ -4,6 +4,7 @@ import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldguard.WorldGuard;
 import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
 import com.sk89q.worldguard.LocalPlayer;
+import com.sk89q.worldguard.protection.regions.QueryCache;
 import com.sk89q.worldguard.protection.regions.RegionQuery;
 import com.sk89q.worldguard.protection.flags.Flags;
 import net.coreprotect.CoreProtect;
@@ -61,7 +62,8 @@ public final class TreeProtectionAudit {
         if (owner != null) return owner + " has not cleared this crop for harvesting.";
         if (System.currentTimeMillis() < cropAuditRetryAt || (installed("CoreProtect") && !readyCoreProtect()))
             return "Crop harvesting is waiting for CoreProtect. Try again shortly.";
-        if (!regionAllowed(player, block, false, false)) return "WorldGuard has not allowed harvesting here.";
+        Access access = new Access(player);
+        if (!access.regionAllowed(block, false, false)) return "WorldGuard has not allowed harvesting here.";
         return null;
     }
 
@@ -81,24 +83,41 @@ public final class TreeProtectionAudit {
     }
 
     boolean canModify(Player player, Block block) {
-        return loaded(block) && structures.ownerOf(block) == null && regionAllowed(player, block, false, true);
+        return new Access(player).tree(block, false);
     }
     boolean canPlace(Player player, Block block) {
-        return loaded(block) && structures.ownerOf(block) == null && regionAllowed(player, block, true, true);
+        return new Access(player).tree(block, true);
     }
-    private boolean regionAllowed(Player player, Block block, boolean placing, boolean tree) {
-        if (!installed("WorldGuard")) return true;
-        if (tree && !optedIn("worldguard")) return false;
-        try {
-            LocalPlayer local = WorldGuardPlugin.inst().wrapPlayer(player);
-            if (WorldGuard.getInstance().getPlatform().getSessionManager()
-                    .hasBypass(local, BukkitAdapter.adapt(block.getWorld()))) return true;
-            RegionQuery query = WorldGuard.getInstance().getPlatform().getRegionContainer().createQuery();
-            return placing ? query.testBuild(BukkitAdapter.adapt(block.getLocation()), local, Flags.BLOCK_PLACE)
-                    : query.testBuild(BukkitAdapter.adapt(block.getLocation()), local, Flags.BLOCK_BREAK);
-        } catch (RuntimeException | LinkageError failure) {
-            plugin.getLogger().warning("WorldGuard permission query failed at " + block.getLocation() + ": " + failure);
-            return false;
+
+    // The default WorldGuard query shares cached regions across ticks. Restrict
+    // its lifetime to this pass. A later event or queued job needs fresh data.
+    private final class Access {
+        private final Player player;
+        private LocalPlayer local;
+        private RegionQuery query;
+
+        Access(Player player) { this.player = player; }
+
+        boolean tree(Block block, boolean placing) {
+            return loaded(block) && structures.ownerOf(block) == null && regionAllowed(block, placing, true);
+        }
+
+        boolean regionAllowed(Block block, boolean placing, boolean tree) {
+            try {
+                if (query == null) {
+                    if (!installed("WorldGuard")) return true;
+                    if (tree && !optedIn("worldguard")) return false;
+                    local = WorldGuardPlugin.inst().wrapPlayer(player);
+                    query = new RegionQuery(new QueryCache());
+                }
+                if (WorldGuard.getInstance().getPlatform().getSessionManager()
+                        .hasBypass(local, BukkitAdapter.adapt(block.getWorld()))) return true;
+                return query.testBuild(BukkitAdapter.adapt(block.getLocation()), local,
+                        placing ? Flags.BLOCK_PLACE : Flags.BLOCK_BREAK);
+            } catch (RuntimeException | LinkageError failure) {
+                plugin.getLogger().warning("WorldGuard permission query failed at " + block.getLocation() + ": " + failure);
+                return false;
+            }
         }
     }
 
@@ -106,12 +125,13 @@ public final class TreeProtectionAudit {
         if (!loaded(block)) return "Unloaded chunk";
         String managed = structures.ownerOf(block);
         if (managed != null) return managed;
-        return regionAllowed(player, block, placing, true) ? null : "WorldGuard";
+        return new Access(player).regionAllowed(block, placing, true) ? null : "WorldGuard";
     }
 
     boolean canHarvest(Player player, Collection<Block> blocks, Collection<Block> placements) {
-        for (Block block : blocks) if (!canModify(player, block)) return false;
-        for (Block block : placements) if (!canPlace(player, block)) return false;
+        Access access = new Access(player);
+        for (Block block : blocks) if (!access.tree(block, false)) return false;
+        for (Block block : placements) if (!access.tree(block, true)) return false;
         return true;
     }
 

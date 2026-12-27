@@ -3,6 +3,7 @@ package com.iruixos.reapwright;
 import java.lang.reflect.Method;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -18,37 +19,38 @@ public final class ManagedStructures {
     private final Plugin plugin;
     public ManagedStructures(Plugin plugin) { this.plugin = plugin; }
 
-    private static final ClassValue<java.util.Optional<Method>> GUILD_GENERATED = new ClassValue<>() {
-        @Override protected java.util.Optional<Method> computeValue(Class<?> owner) {
-            try { return java.util.Optional.of(owner.getMethod("isGeneratedBlock", Block.class)); }
-            catch (NoSuchMethodException missing) { return java.util.Optional.empty(); }
-        }
-    };
+    private static final ClassValue<Optional<Method>> GUILD_GENERATED = blockQuery("isGeneratedBlock");
+    private static final ClassValue<Optional<Method>> GUILD_LOCKED = blockQuery("hasLockedBlock");
 
-    /** The local guild plugin owns the provenance of its journalled world edits. */
-    public static boolean guildGenerated(Block block) {
-        Plugin guild = Bukkit.getPluginManager().getPlugin("MarkAndMantle");
-        if (guild == null) return false;
+    private static ClassValue<Optional<Method>> blockQuery(String name) {
+        return new ClassValue<>() {
+            @Override protected Optional<Method> computeValue(Class<?> owner) {
+                try { return Optional.of(owner.getMethod(name, Block.class)); }
+                catch (NoSuchMethodException missing) { return Optional.empty(); }
+            }
+        };
+    }
+
+    /** Cache API resolution per plugin class, never the result at a block. */
+    private static boolean guarded(Plugin guild, Block block, ClassValue<Optional<Method>> query) {
         if (!guild.isEnabled()) return true;
         try {
-            Method method=GUILD_GENERATED.get(guild.getClass()).orElse(null);
-            return method==null || !Boolean.FALSE.equals(method.invoke(guild, block));
+            Method method = query.get(guild.getClass()).orElse(null);
+            return method == null || !Boolean.FALSE.equals(method.invoke(guild, block));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return true;
         }
     }
 
+    /** The local guild plugin owns the provenance of its journalled world edits. */
+    public static boolean guildGenerated(Block block) {
+        Plugin guild = Bukkit.getPluginManager().getPlugin("MarkAndMantle");
+        return guild != null && guarded(guild, block, GUILD_GENERATED);
+    }
+
     private static boolean locked(Block block) {
         Plugin guild = Bukkit.getPluginManager().getPlugin("MarkAndMantle");
-        if (guild != null) {
-            if (!guild.isEnabled()) return true;
-            try {
-                return !Boolean.FALSE.equals(guild.getClass().getMethod("hasLockedBlock", Block.class).invoke(guild, block));
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-                return true;
-            }
-        }
-        return lockedAt(block);
+        return guild == null ? lockedAt(block) : guarded(guild, block, GUILD_LOCKED);
     }
 
     private static boolean lockedAt(Block block) {
