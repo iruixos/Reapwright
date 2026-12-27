@@ -276,4 +276,22 @@ public class CropHarvestProtectionTest {
         verify(plugins, never()).callEvent(any());
         verifyUntouched();
     }
+
+    @Test public void aCustomCropDropIsKeptWhenNoPlainReplantIsAvailable() {
+        ItemStack named = mock(ItemStack.class);
+        when(named.getType()).thenReturn(Material.CARROT);
+        when(named.getAmount()).thenReturn(2);
+        when(named.hasItemMeta()).thenReturn(true);
+        when(named.clone()).thenReturn(named);
+        when(block.getDrops(hoe, player)).thenReturn(List.of(named));
+        plugin.onInteract(click());
+        verifyUntouched();
+        verify(named, never()).setAmount(anyInt());
+    }
+
+    @Test public void theSingleCellDefaultAvoidsAnAreaScan() {
+        plugin.onInteract(click());
+        verify(block, never()).getRelative(anyInt(), anyInt(), anyInt());
+        verify(block).setBlockData(replanted, true);
+    }
 }

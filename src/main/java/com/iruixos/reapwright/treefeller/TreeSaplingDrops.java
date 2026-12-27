@@ -1,5 +1,6 @@
 package com.iruixos.reapwright.treefeller;
 
+import com.iruixos.reapwright.PlantingItems;
 import org.bukkit.Material;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.enchantments.Enchantment;
@@ -9,11 +10,11 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 /** Per-harvested-leaf planting-item drops, independent of per-tree bonus loot. */
 final class TreeSaplingDrops {
+    private static final double[] MULTIPLIERS = {1.0, 1.25, 20.0 / 12.0, 2.0};
     private static final String ROOT = "tree-feller.sapling-drops";
     private final JavaPlugin plugin;
 
@@ -50,9 +51,8 @@ final class TreeSaplingDrops {
         // Vanilla normal saplings: 1/20 -> 1/16 -> 1/12 -> 1/10.
         // Preserve the *relative* Fortune progression for configured baseline rates.
         int fortune = Math.min(3, Math.max(0, axe.getEnchantmentLevel(Enchantment.FORTUNE)));
-        double[] multipliers = {1.0, 1.25, 20.0 / 12.0, 2.0};
-        double adjustedChance = Math.min(100.0, rate * multipliers[fortune]);
-        drops.removeIf(item -> item.getType() == planting);
+        double adjustedChance = Math.min(100.0, rate * MULTIPLIERS[fortune]);
+        drops.removeIf(item -> PlantingItems.usable(item, planting));
         if (ThreadLocalRandom.current().nextDouble(100.0) < adjustedChance)
             drops.add(new ItemStack(planting, 1));
         return drops;

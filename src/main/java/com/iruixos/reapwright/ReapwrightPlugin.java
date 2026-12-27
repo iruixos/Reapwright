@@ -371,14 +371,15 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         // For even widths, evaluate all possible offsets containing the clicked crop
         // and choose the square with the most mature, connected crops of the same type.
         // The clicked crop is always the first harvested.
-        List<Block> candidates = selectConnectedArea(block, harvestWidth);
+        Material cropType = block.getType();
+        List<Block> candidates = harvestWidth == 1 ? List.of(block) : selectConnectedArea(block, harvestWidth);
         int harvested = 0;
         String firstDenial = null;
         for (Block candidate : candidates) {
             ItemStack currentHoe = inventory.getItemInMainHand();
             if (!allowedTools.contains(currentHoe.getType())) break;
             if (!candidate.getWorld().isChunkLoaded(candidate.getX() >> 4, candidate.getZ() >> 4)) continue;
-            if (!(candidate.getBlockData() instanceof Ageable candidateAge)
+            if (candidate.getType() != cropType || !(candidate.getBlockData() instanceof Ageable candidateAge)
                     || candidateAge.getAge() < candidateAge.getMaximumAge()) continue;
             String denial = cropProtection.cropDenial(player, candidate);
             if (denial == null) denial = tryHarvest(player, inventory, currentHoe, candidate, candidateAge);
@@ -451,21 +452,19 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         if (!(block.getBlockData() instanceof Ageable now) || !now.equals(crop)
                 || !inventory.getItemInMainHand().isSimilar(hoe)) return "The crop or your hoe changed. Try again.";
         drops = new ArrayList<>(harvest.getItemsHarvested());
-        boolean paid = takeOne(drops, replantItem);
-        boolean fromInventory = false;
-        if (!paid && getConfig().getBoolean("use-inventory-for-replanting", true)) {
-            fromInventory = inventory.containsAtLeast(new ItemStack(replantItem), 1);
-            paid = fromInventory;
-        }
-        if (!paid || (fromInventory && !removeOne(inventory, replantItem)))
+        drops.removeIf(drop -> drop == null || drop.isEmpty());
+        if (!takeOne(drops, replantItem) && (!getConfig().getBoolean("use-inventory-for-replanting", true)
+                || !PlantingItems.takeFromStorage(inventory, replantItem, 1))) {
             return "There was nothing available to replant this crop.";
+        }
         org.bukkit.block.BlockState original = block.getState();
         Ageable replanted = (Ageable) crop.clone();
         replanted.setAge(0);
         block.setBlockData(replanted, true);
         cropProtection.recordCrop(player, original, block);
+        boolean insert = getConfig().getBoolean("insert-drops-into-inventory", true);
         for (ItemStack drop : drops) {
-            if (getConfig().getBoolean("insert-drops-into-inventory", true)) {
+            if (insert) {
                 Map<Integer, ItemStack> overflow = inventory.addItem(drop);
                 for (ItemStack extra : overflow.values())
                     block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 0.5, 0.5), extra);
@@ -482,7 +481,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     private boolean takeOne(List<ItemStack> drops, Material material) {
         for (int i = 0; i < drops.size(); i++) {
             ItemStack stack = drops.get(i);
-            if (stack.getType() == material && stack.getAmount() > 0) {
+            if (PlantingItems.usable(stack, material)) {
                 if (stack.getAmount() == 1) drops.remove(i);
                 else stack.setAmount(stack.getAmount() - 1);
                 return true;
@@ -490,18 +489,4 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         }
         return false;
     }
-
-    private boolean removeOne(PlayerInventory inventory, Material material) {
-        // Remove from storage only; don't accidentally consume the held hoe or armor.
-        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
-            ItemStack item = inventory.getItem(slot);
-            if (item != null && item.getType() == material && item.getAmount() > 0) {
-                if (item.getAmount() == 1) inventory.setItem(slot, null);
-                else { item.setAmount(item.getAmount() - 1); inventory.setItem(slot, item); }
-                return true;
-            }
-        }
-        return false;
-    }
-
 }

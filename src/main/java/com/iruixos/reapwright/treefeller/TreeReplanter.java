@@ -1,5 +1,6 @@
 package com.iruixos.reapwright.treefeller;
 
+import com.iruixos.reapwright.PlantingItems;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -10,8 +11,6 @@ import org.bukkit.inventory.PlayerInventory;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.HashSet;
-import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
@@ -24,104 +23,6 @@ final class TreeReplanter {
 
     record Site(List<Block> positions, Map<Block, Material> soils, Material sapling) { }
     record Location(Site site, String reason) { }
-
-    /**
-     * Find the footprint from the actual lowest end of every continuous trunk
-     * column. Sapling suitability is evaluated separately from tree identity.
-     * Never invent/flatten a hillside planting position.
-     */
-    Location locateDetailed(Set<Block> logs, String species) {
-        Material sapling = species.equals("AZALEA") ? Material.AZALEA
-                : Material.matchMaterial(species + "_SAPLING");
-        if (sapling == null || !sapling.isBlock() || logs.isEmpty())
-            return new Location(null, "NO_SUPPORTED_PLANTING_MATERIAL species=" + species);
-        Map<Long, List<Block>> columns = new java.util.LinkedHashMap<>();
-        for (Block log : logs) {
-            long key = ((long) log.getX() << 32) ^ (log.getZ() & 0xffffffffL);
-            columns.computeIfAbsent(key, k -> new ArrayList<>()).add(log);
-        }
-        List<Block> grounded = new ArrayList<>();
-        for (List<Block> column : columns.values()) {
-            column.sort(java.util.Comparator.comparingInt(Block::getY));
-            // Branch blocks at lower elevations must not become trunk anchors.
-            // Require a contiguous vertical column of at least two logs.
-            for (Block base : column) {
-                if (base.getRelative(BlockFace.DOWN).getType() == base.getType()) continue;
-                int run = 1;
-                Block next = base.getRelative(BlockFace.UP);
-                while (logs.contains(next) && run < 32) {
-                    run++;
-                    next = next.getRelative(BlockFace.UP);
-                }
-                if (run >= 2) grounded.add(base);
-                break;
-            }
-        }
-        boolean large = Set.of("DARK_OAK", "PALE_OAK", "SPRUCE", "JUNGLE").contains(species);
-        // An ordinary Spruce or Jungle tree can have a single trunk too.
-        List<List<Block>> candidates = new ArrayList<>();
-        if (large) {
-            for (Block candidate : grounded) {
-                List<Block> group = new ArrayList<>();
-                for (int dx = 0; dx < 2; dx++) for (int dz = 0; dz < 2; dz++) {
-                    int x = candidate.getX() + dx, z = candidate.getZ() + dz;
-                    grounded.stream().filter(b -> b.getX() == x && b.getZ() == z)
-                            .findFirst().ifPresent(group::add);
-                }
-                if (group.size() == 4) candidates.add(group);
-            }
-        }
-        List<Block> bases;
-        if (!candidates.isEmpty()) {
-            if (candidates.size() != 1)
-                return new Location(null, "MULTIPLE_POSSIBLE_2X2_BASES count=" + candidates.size());
-            bases = candidates.getFirst();
-            int minY = bases.stream().mapToInt(Block::getY).min().orElse(0);
-            int maxY = bases.stream().mapToInt(Block::getY).max().orElse(0);
-            if (maxY != minY)
-                return new Location(null, "UNEVEN_2X2_BASE minY=" + minY + " maxY=" + maxY);
-        } else if (Set.of("DARK_OAK", "PALE_OAK").contains(species)) {
-            return new Location(null, "NO_UNAMBIGUOUS_2X2_BASE groundedColumns=" + grounded.size());
-        } else if (grounded.size() == 1) {
-            bases = List.of(grounded.getFirst());
-        } else {
-            return new Location(null, "AMBIGUOUS_SINGLE_TRUNK groundedColumns=" + grounded.size());
-        }
-        Map<Block, Material> soils = new java.util.LinkedHashMap<>();
-        for (Block base : bases) {
-            Block below = base.getRelative(BlockFace.DOWN);
-            Material substrate = below.getType();
-            if (!SOILS.contains(substrate))
-                return new Location(null, "UNSUPPORTED_SOIL at " + below.getX() + "," + below.getY()
-                        + "," + below.getZ() + " type=" + substrate);
-            soils.put(base, substrate);
-        }
-        return new Location(new Site(List.copyOf(bases), Map.copyOf(soils), sapling), "READY");
-    }
-
-    /** Consumes the original, pre-harvest inspector footprint. Never rediscover
-     * a 2x2 square in the remaining logs or harvested world. */
-    Location locateFromInspection(TreeInspector.Plan inspection) {
-        String species = inspection.result().species();
-        Material sapling = species.equals("AZALEA") ? Material.AZALEA
-                : Material.matchMaterial(species + "_SAPLING");
-        if (sapling == null || !sapling.isBlock())
-            return new Location(null, "UNSUPPORTED_PLANT_ITEM " + species);
-        List<Block> bases = inspection.trunkFootprint();
-        int expected = inspection.result().twoByTwo() ? 4 : 1;
-        if (bases.size()!=expected)
-            return new Location(null, "NO_UNIQUE_GROUNDED_FOOTPRINT found=" + bases.size()
-                    + " expected=" + expected);
-        Map<Block, Material> soils = new java.util.LinkedHashMap<>();
-        for (Block base : bases) {
-            Block below=base.getRelative(BlockFace.DOWN);
-            if (!SOILS.contains(below.getType()))
-                return new Location(null, "UNSUPPORTED_SOIL at " + below.getX() + "," + below.getY()
-                        + "," + below.getZ() + " type=" + below.getType());
-            soils.put(base,below.getType());
-        }
-        return new Location(new Site(List.copyOf(bases),Map.copyOf(soils),sapling),"READY");
-    }
 
     /** Preserve a separately verified anchor for every connected trunk before removal. */
     Location locateFromAnchor(String species, List<Block> bases) {
@@ -143,8 +44,6 @@ final class TreeReplanter {
         return new Location(new Site(List.copyOf(bases), Map.copyOf(soils), sapling), "READY");
     }
 
-    Site locate(Set<Block> logs, String species) { return locateDetailed(logs, species).site(); }
-
     /** Check only; no saplings or world blocks are modified. */
     boolean unchanged(Site site) {
         if (site == null) return false;
@@ -156,7 +55,7 @@ final class TreeReplanter {
     private int countDrops(Map<Block, Collection<ItemStack>> drops, Material item) {
         int amount = 0;
         for (Collection<ItemStack> entries : drops.values())
-            for (ItemStack stack : entries) if (stack.getType() == item) amount += stack.getAmount();
+            for (ItemStack stack : entries) if (PlantingItems.usable(stack, item)) amount += stack.getAmount();
         return amount;
     }
 
@@ -247,26 +146,21 @@ final class TreeReplanter {
             return "placement failed: " + ex.getMessage() + restorationNote;
         }
         // Settle the material cost of verified placements before calling any external audit hook.
+        if (!PlantingItems.takeFromStorage(inventory, selected, fromInventory)) {
+            for (Block pos : placed) if (pos.getType() == selected) pos.setType(Material.AIR, false);
+            return "planting items changed";
+        }
+        // Attachment drops can be immutable lists. HarvestSettlement skips depleted stacks.
         int take = fromDrops;
         for (Collection<ItemStack> items : drops.values()) {
-            java.util.Iterator<ItemStack> iter = items.iterator();
-            while (iter.hasNext() && take > 0) {
-                ItemStack stack = iter.next();
-                if (stack.getType() != selected) continue;
+            if (take == 0) break;
+            for (ItemStack stack : items) {
+                if (!PlantingItems.usable(stack, selected)) continue;
                 int n = Math.min(take, stack.getAmount());
-                if (stack.getAmount() == n) iter.remove();
-                else stack.setAmount(stack.getAmount() - n);
+                stack.setAmount(stack.getAmount() - n);
                 take -= n;
+                if (take == 0) break;
             }
-        }
-        int debit = fromInventory;
-        for (int slot = 0; slot < inventory.getSize() && debit > 0; slot++) {
-            ItemStack stack = inventory.getItem(slot);
-            if (stack == null || stack.getType() != selected) continue;
-            int n = Math.min(stack.getAmount(), debit);
-            if (stack.getAmount() == n) inventory.setItem(slot, null);
-            else stack.setAmount(stack.getAmount() - n);
-            debit -= n;
         }
         for (Block pos : placed) audit.placed(player, pos);
         if (freeNetherReplant)
