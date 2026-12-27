@@ -95,7 +95,7 @@ public final class TreeFeller implements Listener {
                 || player.getInventory().getItemInMainHand().getAmount() != offer.axe().getAmount()
                 || !player.getWorld().equals(offer.origin().getWorld())
                 || player.getLocation().distanceSquared(offer.origin().getLocation()) > 64
-                || offer.origin().getType().isAir()) {
+                || !TreeProtectionAudit.loaded(offer.origin()) || offer.origin().getType().isAir()) {
             player.sendMessage(ReapwrightChat.PREFIX + "§e Axe-break acknowledgement expired or conditions changed. Try again.");
             return;
         }
@@ -222,10 +222,12 @@ public final class TreeFeller implements Listener {
                                    DominoManager.Session dominoSession, boolean acknowledgedAxeBreak, boolean inspectOnly) {
         if (!plugin.getTreeFellerConfig().getBoolean("tree-feller.enabled", false)) return false;
         boolean domino = dominoSession != null;
-        if (!(origin.getType().name().endsWith("_LOG") || origin.getType() == Material.MUSHROOM_STEM
-                || origin.getType()==Material.CRIMSON_STEM || origin.getType()==Material.WARPED_STEM
-                || origin.getType()==Material.MANGROVE_ROOTS
-                || origin.getType()==Material.MUDDY_MANGROVE_ROOTS)
+        if (!TreeProtectionAudit.loaded(origin)) return false;
+        Material originType = origin.getType();
+        boolean rootInitiated = originType == Material.MANGROVE_ROOTS || originType == Material.MUDDY_MANGROVE_ROOTS;
+        boolean exotic = rootInitiated || originType == Material.MANGROVE_LOG
+                || originType == Material.CRIMSON_STEM || originType == Material.WARPED_STEM;
+        if ((!exotic && !originType.name().endsWith("_LOG") && originType != Material.MUSHROOM_STEM)
                 || reservedBlocks.contains(origin)) {
             if (inspectOnly) player.sendMessage("This block is not an available tree trunk or root.");
             return false;
@@ -242,10 +244,6 @@ public final class TreeFeller implements Listener {
 
         // One axe action selects one natural tree, regardless of the legacy
         // connected-structures option. Prevent chain-felling entire dark forests.
-        boolean rootInitiated = origin.getType()==Material.MANGROVE_ROOTS
-                || origin.getType()==Material.MUDDY_MANGROVE_ROOTS;
-        boolean exotic = rootInitiated || origin.getType()==Material.MANGROVE_LOG
-                || origin.getType()==Material.CRIMSON_STEM || origin.getType()==Material.WARPED_STEM;
         boolean harvestLeaves = plugin.getTreeFellerConfig().getBoolean("tree-feller.break-leaves", true);
         ExoticTreePlanner.Selection special = !exotic ? null : rootInitiated
                 ? exoticTreePlanner.scanFromMangroveRoot(origin,harvestLeaves)
@@ -407,7 +405,7 @@ public final class TreeFeller implements Listener {
             return false;
         }
         for (Block log : logs) {
-            if (reservedBlocks.contains(log) || !log.getWorld().isChunkLoaded(log.getX() >> 4, log.getZ() >> 4)
+            if (!TreeProtectionAudit.loaded(log)
                     || log.getType() != expectedLogType) {
                 if (!domino) notice(player, ReapwrightChat.PREFIX + "§e Tree changed during validation; using normal mining.");
                 return false;
@@ -422,24 +420,23 @@ public final class TreeFeller implements Listener {
         protectedPlan.addAll(selectedSnow.layers());
         protectedPlan.addAll(selectedAttachments.blocks());
         protectedPlan.addAll(specialBlocks.blocks());
+        Set<Block> placements = new java.util.LinkedHashSet<>();
         if (replantEnabled) for (TreeReplanter.Location planting : plantingLocations) {
-            if (planting.site() != null) for (Block position : planting.site().positions()) {
+            if (planting.site() == null) continue;
+            Material sapling = planting.site().sapling();
+            for (Block position : planting.site().positions()) {
+                Block below = position.getRelative(BlockFace.DOWN);
+                placements.add(position);
                 protectedPlan.add(position);
-                // Keep the substrate in the preflight because Nether replanting may
-                // convert Netherrack into matching Nylium.
-                protectedPlan.add(position.getRelative(BlockFace.DOWN));
+                protectedPlan.add(below);
+                if (sapling == Material.CRIMSON_FUNGUS || sapling == Material.WARPED_FUNGUS) placements.add(below);
             }
         }
-        boolean protectedDenied = !protectionAudit.canModifyAll(player, protectedPlan);
-        if (replantEnabled) for (TreeReplanter.Location planting : plantingLocations) {
-            if (planting.site() != null) for (Block position : planting.site().positions()) {
-                if (!protectionAudit.canPlace(player, position)) protectedDenied = true;
-                if ((planting.site().sapling() == Material.CRIMSON_FUNGUS
-                        || planting.site().sapling() == Material.WARPED_FUNGUS)
-                        && !protectionAudit.canPlace(player, position.getRelative(BlockFace.DOWN)))
-                    protectedDenied = true;
-            }
+        if (!java.util.Collections.disjoint(reservedBlocks, protectedPlan)) {
+            if (!domino) notice(player, ReapwrightChat.PREFIX + "§e Another harvest is using part of this tree.");
+            return false;
         }
+        boolean protectedDenied = !protectionAudit.canHarvest(player, protectedPlan, placements);
         if (protectedDenied) {
             if (inspectOnly) {
                 for (Block affected : protectedPlan) {
@@ -449,12 +446,9 @@ public final class TreeFeller implements Listener {
                         break;
                     }
                 }
-                for (TreeReplanter.Location planting : plantingLocations) {
-                    if (planting.site() == null) continue;
-                    for (Block position : planting.site().positions()) {
-                        String owner = protectionAudit.denyingIntegration(player, position, true);
-                        if (owner != null) player.sendMessage(owner + " denied planting at " + position.getLocation());
-                    }
+                for (Block position : placements) {
+                    String owner = protectionAudit.denyingIntegration(player, position, true);
+                    if (owner != null) player.sendMessage(owner + " denied planting at " + position.getLocation());
                 }
             }
             if (!domino) notice(player, ReapwrightChat.PREFIX + "§c The tree overlaps a registered sign, gate or location where the requested world change is denied.");
@@ -492,19 +486,17 @@ public final class TreeFeller implements Listener {
         List<Block> attachmentPlan = new ArrayList<>(selectedAttachments.blocks());
         Map<Block, Material> attachmentTypes = selectedAttachments.types();
         Map<Block, String> auditedAttachmentStates = TreeAttachmentStates.capture(attachmentPlan);
-        reservedBlocks.addAll(plan);
-        reservedBlocks.addAll(leafPlan);
-        reservedBlocks.addAll(snowPlan);
-        reservedBlocks.addAll(attachmentPlan);
-        reservedBlocks.addAll(specialBlocks.blocks());
+        reservedBlocks.addAll(protectedPlan);
         UUID owner = player.getUniqueId();
-        UUID world = origin.getWorld().getUID();
+        var settings = plugin.getTreeFellerConfig();
         Material logType = expectedLogType;
         ItemStack toolAtBreak = axe.clone();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
                 Player current = plugin.getServer().getPlayer(owner);
-                if (current == null || !current.isOnline() || !current.getWorld().getUID().equals(world)
+                if (settings != plugin.getTreeFellerConfig() || (event != null && !event.isCancelled())
+                        || (activeDominoSession != null && activeDominoSession.closed)) return;
+                if (current == null || !current.isOnline() || current.getWorld() != origin.getWorld()
                         || current.getGameMode() != GameMode.SURVIVAL || !current.hasPermission("reapwright.treefeller")
                         || !plugin.getTreeFellerConfig().getBoolean("tree-feller.enabled", false)) return;
                 ItemStack held = current.getInventory().getItemInMainHand();
@@ -544,17 +536,7 @@ public final class TreeFeller implements Listener {
                 }
                 final boolean partialForAxe = logLimit < plan.size();
                 // No partial harvest if a block, chunk, or tree status changed while queued.
-                boolean deniedNow = !protectionAudit.ready() || !protectionAudit.canModifyAll(current, protectedPlan);
-                if (replantEnabled) for (TreeReplanter.Location planting : plantingLocations) {
-                    if (planting.site() != null) for (Block position : planting.site().positions()) {
-                        if (!protectionAudit.canPlace(current, position)) deniedNow = true;
-                        if ((planting.site().sapling() == Material.CRIMSON_FUNGUS
-                                || planting.site().sapling() == Material.WARPED_FUNGUS)
-                                && !protectionAudit.canPlace(current, position.getRelative(BlockFace.DOWN)))
-                            deniedNow = true;
-                    }
-                }
-                if (deniedNow) {
+                if (!protectionAudit.ready() || !protectionAudit.canHarvest(current, protectedPlan, placements)) {
                     current.sendMessage(ReapwrightChat.PREFIX + "§c Tree felling cancelled: protection/audit preflight denied.");
                     return;
                 }
@@ -736,8 +718,11 @@ public final class TreeFeller implements Listener {
                             }
                         }
                     }
+                    boolean complete = removed == plan.size() && leafRemoved == leafPlan.size()
+                            && attachmentRemoved == attachmentPlan.size() && snowRemoved == snowPlan.size()
+                            && specialRemoved == specialBlocks.blocks().size();
                     String replantResult = "disabled";
-                    if (replantEnabled && !mushroom && removed == plan.size() && leafRemoved == leafPlan.size()) {
+                    if (replantEnabled && !mushroom && complete) {
                         List<String> outcomes=new ArrayList<>();
                         int index=0;
                         for (TreeReplanter.Location planting : plantingLocations) {
@@ -764,10 +749,7 @@ public final class TreeFeller implements Listener {
                     settlement.close();
                     // Bonus loot is independent of vanilla block drops and rolls once
                     // per fully successful tree, never once per log or leaf.
-                    if (removed == plan.size() && leafRemoved == leafPlan.size()
-                            && attachmentRemoved == attachmentPlan.size()
-                            && snowRemoved == snowPlan.size()
-                            && specialRemoved == specialBlocks.blocks().size()) {
+                    if (complete) {
                         for (ItemStack bonus : bonusLoot.roll(plugin.getTreeFellerConfig(), result.species(), toolAtBreak)) {
                             origin.getWorld().dropItemNaturally(origin.getLocation(), bonus);
                         }
@@ -775,8 +757,7 @@ public final class TreeFeller implements Listener {
                     // Mangrove removal uses the same orphan leaf/vine repair as
                     // ordinary trees. This was previously skipped for all exotic
                     // trees, leaving unsupported Mangrove vine curtains behind.
-                    if (!mushroom && (!exotic || result.species().equals("MANGROVE"))
-                            && removed == plan.size() && leafRemoved == leafPlan.size()) {
+                    if (complete && !mushroom && (!exotic || result.species().equals("MANGROVE"))) {
                         orphanLeafCleanup.schedule(current, plan, leafPlan);
                     }
                     // Keep player-facing safety notices even when diagnostics are disabled.
@@ -800,8 +781,7 @@ public final class TreeFeller implements Listener {
                                 + "; orphan leaves added=" + orphanCount + "; attachments planned=" + attachmentPlan.size() + ", removed="
                                 + attachmentRemoved + ", failed=" + attachmentFailed + ".");
                     }
-                    if (removed == plan.size() && leafRemoved == leafPlan.size()
-                            && activeDominoSession != null) {
+                    if (complete && activeDominoSession != null) {
                         dominoManager.completed(activeDominoSession, neighbouringTreeCandidates);
                     } else if (activeDominoSession != null) {
                         dominoManager.failed(activeDominoSession);
@@ -823,8 +803,8 @@ public final class TreeFeller implements Listener {
                     } else if (!partialForAxe && removed != plan.size()) {
                         // Unexpected incomplete harvest is operationally important, not debug noise.
                         current.sendMessage(ReapwrightChat.PREFIX + "§c Tree harvesting was incomplete; some logs remain.");
-                    } else if (!partialForAxe && leafRemoved != leafPlan.size()) {
-                        current.sendMessage(ReapwrightChat.PREFIX + "§e Tree felled, but some foliage could not be removed.");
+                    } else if (!partialForAxe && !complete) {
+                        current.sendMessage(ReapwrightChat.PREFIX + "§e Incomplete harvest. Replanting and bonus loot skipped.");
                     }
                 } catch (TreeProtectionAudit.AuditFailure error) {
                     plugin.getLogger().log(java.util.logging.Level.SEVERE, "Tree harvest stopped after audit failure", error);
@@ -832,11 +812,7 @@ public final class TreeFeller implements Listener {
                 }
             } finally {
                 if (activeDominoSession != null) dominoManager.releaseIfPending(activeDominoSession);
-                reservedBlocks.removeAll(plan);
-                reservedBlocks.removeAll(leafPlan);
-                reservedBlocks.removeAll(snowPlan);
-                reservedBlocks.removeAll(attachmentPlan);
-                reservedBlocks.removeAll(specialBlocks.blocks());
+                reservedBlocks.removeAll(protectedPlan);
             }
         });
         return true;

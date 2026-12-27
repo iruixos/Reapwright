@@ -72,4 +72,28 @@ public class ExoticTreePlannerTest {
             assertEquals(leaves ? 9 : 0,plan.foliage().size());
         }
     }
+
+    @Test public void unloadedTrunkAndRootHaveNoMaterialRead() {
+        var block = mock(Block.class);
+        when(block.getWorld()).thenReturn(mock(World.class));
+        var planner = new ExoticTreePlanner();
+        assertFalse(planner.scanFromMangroveRoot(block,true).valid());
+        assertFalse(planner.scan(block,true).valid());
+        verify(block,never()).getType();
+    }
+
+    @Test public void oversizedFungalCanopyIsRejectedEvenIfAlreadyInTheInitialSearch() {
+        Grid grid = new Grid();
+        for (int y=0;y<30;y++) {
+            for(int x=-2;x<=2;x++) for(int z=-2;z<=2;z++)
+                grid.materials.put(new Pos(x,y,z),Material.NETHER_WART_BLOCK);
+            grid.materials.put(new Pos(0,y,0),Material.CRIMSON_STEM);
+        }
+        for (int y=0;y<30;y++) {
+            grid.materials.put(new Pos(1,y,0),Material.CRIMSON_STEM);
+            for(int z=-2;z<=2;z++) grid.materials.put(new Pos(3,y,z),Material.NETHER_WART_BLOCK);
+        }
+        var selection = new ExoticTreePlanner().scan(grid.block(0,0,0),true);
+        assertEquals("EXOTIC_FOLIAGE_LIMIT", selection.error());
+    }
 }

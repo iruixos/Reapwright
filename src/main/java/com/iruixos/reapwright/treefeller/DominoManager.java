@@ -65,7 +65,8 @@ public final class DominoManager {
     }
 
     boolean enabled() {
-        return plugin.getTreeFellerConfig().getBoolean("tree-feller.domino.enabled", false);
+        return plugin.getTreeFellerConfig().getBoolean("tree-feller.enabled", false)
+                && plugin.getTreeFellerConfig().getBoolean("tree-feller.domino.enabled", false);
     }
 
     Session begin(Player player, TreeInspector.Plan plan) {
@@ -204,6 +205,7 @@ public final class DominoManager {
         }
         Player player = plugin.getServer().getPlayer(session.playerId);
         if (player == null || !player.isOnline() || player.getGameMode() != GameMode.SURVIVAL
+                || !player.hasPermission("reapwright.treefeller")
                 || !player.getWorld().getUID().equals(session.worldId)) {
             finish(session);
             return;

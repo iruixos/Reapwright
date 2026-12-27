@@ -110,19 +110,22 @@ public final class TreeInspector {
             && Math.abs(origin.getZ()-b.getZ()) <= radius && !outsideOtherTree(b);
     }
     private boolean loaded(Block b) { return b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4); }
+    private static final Set<String> CONSTRUCTION = Set.of("CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "FURNACE", "BLAST_FURNACE",
+                "SMOKER", "LECTERN", "CRAFTING_TABLE", "LANTERN", "SOUL_LANTERN", "ITEM_FRAME",
+                "GLOW_ITEM_FRAME", "DECORATED_POT", "DISPENSER", "DROPPER", "BREWING_STAND",
+                "TORCH", "LADDER", "LEVER", "REDSTONE_WIRE", "TRIPWIRE_HOOK", "TRIPWIRE", "RAIL");
+
     static boolean construction(Material material) {
         String n = material.name();
         if (NATURAL_ATTACHMENTS.contains(n) || n.endsWith("_LEAVES") || n.endsWith("_LOG")
             || n.endsWith("_WOOD") || n.endsWith("_STEM") || n.endsWith("_HYPHAE")
             || n.endsWith("_ROOTS") || n.endsWith("_VINES") || n.endsWith("_WART_BLOCK")) return false;
         return n.endsWith("_SIGN") || n.endsWith("_HANGING_SIGN") || n.endsWith("_BUTTON")
-            || n.endsWith("_TORCH") || n.endsWith("_LADDER") || n.endsWith("_FENCE")
+            || n.endsWith("_TORCH") || n.endsWith("_RAIL") || n.endsWith("_FENCE")
             || n.endsWith("_GATE") || n.endsWith("_DOOR") || n.endsWith("_TRAPDOOR")
             || n.endsWith("_PLANKS") || n.endsWith("_SLAB") || n.endsWith("_STAIRS")
             || n.endsWith("_PRESSURE_PLATE") || n.endsWith("_WALL") || n.endsWith("_BANNER")
-            || Set.of("CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "FURNACE", "BLAST_FURNACE",
-                "SMOKER", "LECTERN", "CRAFTING_TABLE", "LANTERN", "SOUL_LANTERN", "ITEM_FRAME",
-                "GLOW_ITEM_FRAME", "DECORATED_POT", "DISPENSER", "DROPPER", "BREWING_STAND").contains(n);
+            || CONSTRUCTION.contains(n);
     }
     static boolean hardHazard(Material material) {
         String n = material.name();

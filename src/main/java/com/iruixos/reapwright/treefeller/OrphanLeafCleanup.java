@@ -1,5 +1,6 @@
 package com.iruixos.reapwright.treefeller;
 
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
@@ -59,7 +60,7 @@ final class OrphanLeafCleanup {
             return;
         }
         for (Job job : jobs) {
-            if (job.owner.equals(player.getUniqueId()) && job.world.getUID().equals(world.getUID()) && job.box.touches(box)) {
+            if (job.owner.equals(player.getUniqueId()) && job.world == world && job.box.touches(box)) {
                 Box combined = job.box.union(box);
                 if (combined.volume() <= MAX_VOLUME) {
                     job.box = combined;
@@ -86,6 +87,9 @@ final class OrphanLeafCleanup {
 
     private void step() {
         tick++;
+        var settings = plugin.getTreeFellerConfig();
+        if (!settings.getBoolean("tree-feller.enabled", false)
+                || !settings.getBoolean("tree-feller.orphan-leaf-cleanup", true)) jobs.clear();
         int share = BLOCKS_PER_TICK / Math.max(1, jobs.size());
         Iterator<Job> it = jobs.iterator();
         while (it.hasNext()) {
@@ -118,23 +122,26 @@ final class OrphanLeafCleanup {
 
     private void scanSafely(Job job, int budget, Iterator<Job> iterator) {
         try {
-            scanBatch(job, budget);
+            Player owner = plugin.getServer().getPlayer(job.owner);
+            if (owner == null || !owner.isOnline() || owner.getWorld() != job.world
+                    || owner.getGameMode() != GameMode.SURVIVAL || !owner.hasPermission("reapwright.treefeller")
+                    || !audit.ready()) {
+                iterator.remove();
+                return;
+            }
+            scanBatch(job, owner, budget);
         } catch (TreeProtectionAudit.AuditFailure error) {
             plugin.getLogger().severe(error.getMessage() + "; leaf cleanup stopped.");
             iterator.remove();
         }
     }
 
-    private void scanBatch(Job job, int budget) {
+    private void scanBatch(Job job, Player owner, int budget) {
         Box area = job.activeBox;
         int width = area.maxX - area.minX + 1;
         int depth = area.maxZ - area.minZ + 1;
         int layerSize = width * depth;
         long volume = area.volume();
-        Player owner = plugin.getServer().getPlayer(job.owner);
-        if (owner == null || !owner.isOnline() || !audit.ready()) {
-            job.cursor = volume;
-        }
         int inspected = 0;
         while (job.cursor < volume && inspected++ < budget) {
             long index = job.cursor++;
@@ -143,8 +150,10 @@ final class OrphanLeafCleanup {
             int x = area.minX + remainder % width;
             int z = area.minZ + remainder / width;
             if (!job.world.isChunkLoaded(x >> 4, z >> 4)) continue;
+            Material type = job.world.getType(x, y, z);
+            if (type != Material.VINE && !org.bukkit.Tag.LEAVES.isTagged(type)) continue;
             Block block = job.world.getBlockAt(x, y, z);
-            if (block.getType() == Material.VINE) {
+            if (type == Material.VINE) {
                 // Vines have no leaf-like decay flag. Only break truly unattached
                 // hanging vines; allow vanilla physics to update neighbours.
                 if (vineSupport(block) == Support.UNSUPPORTED && audit.canModify(owner, block)) {
@@ -157,7 +166,7 @@ final class OrphanLeafCleanup {
                 }
                 continue;
             }
-            if (!org.bukkit.Tag.LEAVES.isTagged(block.getType()) || !(block.getBlockData() instanceof Leaves data)
+            if (!(block.getBlockData() instanceof Leaves data)
                     || data.isPersistent() || data.getDistance() == 7) continue;
             Support support = supportedBySurvivingLog(block);
             if (support != Support.UNSUPPORTED) continue;
@@ -252,7 +261,7 @@ final class OrphanLeafCleanup {
                 Block adjacent = world.getBlockAt(x, y, z);
                 Material type = adjacent.getType();
                 if (isLog(type)) return Support.SUPPORTED;
-                if (next.depth < 5 && adjacent.getBlockData() instanceof Leaves
+                if (next.depth < 5 && org.bukkit.Tag.LEAVES.isTagged(type)
                         && visited.add(adjacent)) {
                     queue.addLast(new Node(adjacent, next.depth + 1));
                 }

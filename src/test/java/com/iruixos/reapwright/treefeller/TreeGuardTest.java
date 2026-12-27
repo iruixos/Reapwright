@@ -1,0 +1,90 @@
+package com.iruixos.reapwright.treefeller;
+
+import com.iruixos.reapwright.ReapwrightPlugin;
+import org.bukkit.GameMode;
+import org.bukkit.Material;
+import org.bukkit.Server;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scheduler.BukkitTask;
+import org.junit.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+
+public class TreeGuardTest {
+    @Test public void recognizesPlainAndPrefixedFixturesWithoutFlaggingNaturalGrowth() {
+        for (var material : List.of(Material.LADDER, Material.TORCH, Material.SOUL_TORCH, Material.LEVER,
+                Material.REDSTONE_WIRE, Material.RAIL, Material.OAK_SIGN, Material.OAK_BUTTON))
+            assertTrue(material.name(), TreeInspector.construction(material));
+        for (var material : List.of(Material.OAK_WOOD, Material.OAK_LOG, Material.MANGROVE_ROOTS,
+                Material.BEE_NEST, Material.OAK_LEAVES, Material.VINE, Material.COCOA))
+            assertFalse(material.name(), TreeInspector.construction(material));
+    }
+
+    @Test public void unloadedBlocksAreRejectedBeforeCallingExternalHooks() {
+        var plugin = mock(ReapwrightPlugin.class);
+        var audit = new TreeProtectionAudit(plugin);
+        var block = mock(Block.class);
+        var player = mock(Player.class);
+        when(block.getWorld()).thenReturn(mock(World.class));
+        assertFalse(audit.canModify(player, block));
+        assertFalse(audit.canPlace(player, block));
+        assertNotNull(audit.cropDenial(player, block));
+        assertNotNull(audit.denyingIntegration(player, block, true));
+        verify(block, never()).getType();
+        verify(block, never()).getChunk();
+        verifyNoInteractions(plugin);
+    }
+
+    @Test public void cancelledCleanupNeverScansOrResumesLater() {
+        for (String reason : List.of("permission", "world", "creative", "disabled", "cleanup", "offline")) {
+            var plugin = mock(ReapwrightPlugin.class);
+            var audit = mock(TreeProtectionAudit.class);
+            var server = mock(Server.class);
+            var scheduler = mock(BukkitScheduler.class);
+            var ticker = mock(BukkitTask.class);
+            var player = mock(Player.class);
+            var world = mock(World.class);
+            var log = mock(Block.class);
+            var settings = new YamlConfiguration();
+            settings.set("tree-feller.enabled", true);
+            when(plugin.getTreeFellerConfig()).thenReturn(settings);
+            when(plugin.getServer()).thenReturn(server);
+            when(server.getScheduler()).thenReturn(scheduler);
+            var task = ArgumentCaptor.forClass(Runnable.class);
+            when(scheduler.runTaskTimer(eq(plugin), task.capture(), eq(1L), eq(1L))).thenReturn(ticker);
+            UUID id = UUID.randomUUID();
+            when(player.getUniqueId()).thenReturn(id);
+            when(server.getPlayer(id)).thenReturn(player);
+            when(player.getWorld()).thenReturn(world);
+            when(player.getGameMode()).thenReturn(GameMode.SURVIVAL);
+            when(player.isOnline()).thenReturn(true);
+            when(player.hasPermission("reapwright.treefeller")).thenReturn(true);
+            when(log.getWorld()).thenReturn(world);
+            when(log.getY()).thenReturn(64);
+            when(world.getMaxHeight()).thenReturn(320);
+            when(world.isChunkLoaded(anyInt(),anyInt())).thenReturn(true);
+            when(audit.ready()).thenReturn(true);
+            new OrphanLeafCleanup(plugin, audit).schedule(player, List.of(log), List.of());
+            switch (reason) {
+                case "permission" -> when(player.hasPermission("reapwright.treefeller")).thenReturn(false);
+                case "world" -> when(player.getWorld()).thenReturn(mock(World.class));
+                case "creative" -> when(player.getGameMode()).thenReturn(GameMode.CREATIVE);
+                case "disabled" -> settings.set("tree-feller.enabled", false);
+                case "cleanup" -> settings.set("tree-feller.orphan-leaf-cleanup", false);
+                case "offline" -> when(player.isOnline()).thenReturn(false);
+            }
+            for (int i=0; i<61; i++) task.getValue().run();
+            verify(world, never()).isChunkLoaded(anyInt(),anyInt());
+            verify(ticker).cancel();
+        }
+    }
+}

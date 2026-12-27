@@ -56,6 +56,7 @@ public final class TreeProtectionAudit {
     }
 
     public String cropDenial(Player player, Block block) {
+        if (!loaded(block)) return "The crop is no longer loaded.";
         String owner = structures.cropOwnerOf(block);
         if (owner != null) return owner + " has not cleared this crop for harvesting.";
         if (System.currentTimeMillis() < cropAuditRetryAt || (installed("CoreProtect") && !readyCoreProtect()))
@@ -75,11 +76,15 @@ public final class TreeProtectionAudit {
         }
     }
 
+    static boolean loaded(Block block) {
+        return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
+    }
+
     boolean canModify(Player player, Block block) {
-        return structures.ownerOf(block) == null && regionAllowed(player, block, false, true);
+        return loaded(block) && structures.ownerOf(block) == null && regionAllowed(player, block, false, true);
     }
     boolean canPlace(Player player, Block block) {
-        return structures.ownerOf(block) == null && regionAllowed(player, block, true, true);
+        return loaded(block) && structures.ownerOf(block) == null && regionAllowed(player, block, true, true);
     }
     private boolean regionAllowed(Player player, Block block, boolean placing, boolean tree) {
         if (!installed("WorldGuard")) return true;
@@ -98,13 +103,15 @@ public final class TreeProtectionAudit {
     }
 
     String denyingIntegration(Player player, Block block, boolean placing) {
+        if (!loaded(block)) return "Unloaded chunk";
         String managed = structures.ownerOf(block);
         if (managed != null) return managed;
         return regionAllowed(player, block, placing, true) ? null : "WorldGuard";
     }
 
-    boolean canModifyAll(Player player, Collection<Block> blocks) {
+    boolean canHarvest(Player player, Collection<Block> blocks, Collection<Block> placements) {
         for (Block block : blocks) if (!canModify(player, block)) return false;
+        for (Block block : placements) if (!canPlace(player, block)) return false;
         return true;
     }
 

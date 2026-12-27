@@ -34,6 +34,7 @@ final class ExoticTreePlanner {
      * A root shared by two independently valid trees is deliberately ambiguous.
      */
     Selection scanFromMangroveRoot(Block clicked, boolean harvestFoliage) {
+        if (!loaded(clicked)) return reject("UNLOADED_EXOTIC_TRUNK_CHUNK");
         if (!rootMaterial(clicked.getType())) return reject("NOT_MANGROVE_ROOT");
         final int horizontal = 12, vertical = 20, rootLimit = 384;
         Set<Block> roots = new HashSet<>();
@@ -80,6 +81,7 @@ final class ExoticTreePlanner {
     }
 
     Selection scan(Block clicked,boolean harvestFoliage){
+        if (!loaded(clicked)) return reject("UNLOADED_EXOTIC_TRUNK_CHUNK");
         Material stem=clicked.getType();boolean mangrove=stem==Material.MANGROVE_LOG;
         boolean crimson=stem==Material.CRIMSON_STEM, warped=stem==Material.WARPED_STEM;
         if(!mangrove&&!crimson&&!warped)return reject("UNKNOWN_EXOTIC_STEM");
@@ -132,6 +134,7 @@ final class ExoticTreePlanner {
             }
         }
         if(logs.size()<4)return reject("EXOTIC_TRUNK_TOO_SMALL");
+        int foliageLimit = mangrove ? 2000 : 800;
         Set<Block> foliage=new LinkedHashSet<>();
         String mangroveDiagnostics=null;
         {
@@ -140,7 +143,10 @@ final class ExoticTreePlanner {
                 Block b=t.getRelative(x,y,z);
                 if(!within(b,root,radius,vertical)||!loaded(b))continue;
                 if(!crown(b,canopyType,mangrove)||!ours(b,root,competitors))continue;
-                if(foliage.add(b))frontier.add(b);
+                if (foliage.add(b)) {
+                    if (foliage.size() > foliageLimit) return reject("EXOTIC_FOLIAGE_LIMIT");
+                    frontier.add(b);
+                }
             }
             while(!frontier.isEmpty()){
                 Block cur=frontier.removeFirst();
@@ -153,7 +159,7 @@ final class ExoticTreePlanner {
                         for(Block t:logs)nearest=Math.min(nearest,distance3(t,b));
                         if(nearest>16)continue; // finite 4-block fungal canopy ownership
                     }
-                    if(foliage.size()>= (mangrove?2000:800))return reject("EXOTIC_FOLIAGE_LIMIT");
+                    if(foliage.size() >= foliageLimit)return reject("EXOTIC_FOLIAGE_LIMIT");
                     foliage.add(b);frontier.add(b);
                 }
             }
@@ -172,8 +178,11 @@ final class ExoticTreePlanner {
         if(mangrove){
             ArrayDeque<Block> rootQueue=new ArrayDeque<>();
             for(Block t:logs)for(BlockFace f:FACES){Block b=t.getRelative(f);
-                if(rootMaterial(b.getType()) && within(b,root,7,18) && ours(b,root,competitors)){
-                    if(attachments.putIfAbsent(b,b.getType())==null)rootQueue.add(b);
+                if (within(b,root,7,18) && loaded(b) && rootMaterial(b.getType()) && ours(b,root,competitors)) {
+                    if (attachments.putIfAbsent(b,b.getType()) == null) {
+                        if (attachments.size() > 380) return reject("MANGROVE_ROOT_LIMIT");
+                        rootQueue.add(b);
+                    }
                 }
             }
             while(!rootQueue.isEmpty()){
