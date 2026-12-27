@@ -13,7 +13,7 @@ Stop Paper and back up the world, player data and Reapwright folder together. Re
 - Mature crops no longer show a false blocked-harvest warning when Paper sends a denied follow-up to the same click. Replanting protects customized items and safely handles fixed-size drop collections.
 - Harvest area selection reuses its search buffers. Tree inspection avoids repeated block reads and skips unsupported trunks early. Mining avoids unnecessary tool and history lookups.
 - Composter deposits honor interaction denials, Paper compost events and the full composter’s ripening period. A queued hopper payment checks its source again.
-- Tree Feller checks the complete work area before scheduling and when executing. Incomplete harvests skip replanting, bonus loot and cleanup. Delayed cleanup rechecks the player, permissions and settings.
+- Tree Feller checks the complete work area before scheduling and takes a fresh reading of WorldGuard regions before execution. Crops and cooking pots also use fresh permission checks. Incomplete harvests skip replanting, bonus loot and cleanup. Delayed cleanup rechecks the player, permissions and settings.
 - Non-destructive explosions leave Mining origins unchanged. Rejected configuration loads retain working settings and report the files to check.
 - Maven supplies the plugin version and config headers. The release check compares the proposed tag, JAR, branch and source.
 

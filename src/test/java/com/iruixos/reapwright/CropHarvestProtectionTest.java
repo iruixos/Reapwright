@@ -196,6 +196,19 @@ public class CropHarvestProtectionTest {
         assertFalse(audit.canHarvestCrop(player, block));
     }
 
+    @Test public void lockedStateIsReadAgainEvenWhenTheGuildApiIsCached() {
+        var indexed = mock(IndexedGuild.class);
+        when(indexed.isEnabled()).thenReturn(true);
+        when(plugins.getPlugin("MarkAndMantle")).thenReturn(indexed);
+        when(indexed.hasLockedBlock(block)).thenReturn(false, true, false);
+        var structures = new ManagedStructures(plugin);
+        assertNull(structures.ownerOf(block));
+        assertEquals("LWC", structures.ownerOf(block));
+        assertNull(structures.ownerOf(block));
+        when(plugins.getPlugin("MarkAndMantle")).thenReturn(guild);
+        assertEquals("LWC", structures.ownerOf(block));
+    }
+
     @Test public void worldGuardMustAllowBreakingTheCropForThisPlayer() {
         when(plugins.isPluginEnabled("WorldGuard")).thenReturn(true);
         var worldGuard = mock(WorldGuard.class, RETURNS_DEEP_STUBS);
@@ -205,18 +218,24 @@ public class CropHarvestProtectionTest {
         var location = new org.bukkit.Location(block.getWorld(), 0, 0, 0);
         when(block.getLocation()).thenReturn(location);
         var farm = mock(com.sk89q.worldedit.util.Location.class);
-        RegionQuery query = worldGuard.getPlatform().getRegionContainer().createQuery();
+        // Denied initially, then revoked between the second interaction and its
+        // harvest event. The third click is allowed on both checks.
+        var decisions = new java.util.ArrayDeque<>(List.of(false, true, false, true, true));
         try (var wg = mockStatic(WorldGuard.class); var bridge = mockStatic(WorldGuardPlugin.class);
-                var adapt = mockStatic(BukkitAdapter.class)) {
+                var adapt = mockStatic(BukkitAdapter.class);
+                var queries = mockConstruction(RegionQuery.class, (query, context) ->
+                        when(query.testBuild(farm, local, Flags.BLOCK_BREAK)).thenReturn(decisions.removeFirst()))) {
             wg.when(WorldGuard::getInstance).thenReturn(worldGuard);
             bridge.when(WorldGuardPlugin::inst).thenReturn(wgPlugin);
             adapt.when(() -> BukkitAdapter.adapt(location)).thenReturn(farm);
             plugin.onInteract(click());
             verify(player).sendActionBar(Component.text("WorldGuard has not allowed harvesting here."));
             verifyUntouched();
-            when(query.testBuild(farm, local, Flags.BLOCK_BREAK)).thenReturn(true);
+            plugin.onInteract(click());
+            verifyUntouched();
             plugin.onInteract(click());
             verify(block).setBlockData(replanted, true);
+            assertTrue(decisions.isEmpty());
         }
     }
 

@@ -1,6 +1,13 @@
 package com.iruixos.reapwright.treefeller;
 
 import com.iruixos.reapwright.ReapwrightPlugin;
+import com.sk89q.worldedit.bukkit.BukkitAdapter;
+import com.sk89q.worldguard.LocalPlayer;
+import com.sk89q.worldguard.WorldGuard;
+import com.sk89q.worldguard.bukkit.WorldGuardPlugin;
+import com.sk89q.worldguard.protection.flags.Flags;
+import com.sk89q.worldguard.protection.regions.RegionQuery;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.Server;
@@ -42,6 +49,46 @@ public class TreeGuardTest {
         verify(block, never()).getType();
         verify(block, never()).getChunk();
         verifyNoInteractions(plugin);
+    }
+
+    @Test public void queuedTreeUsesANewRegionCacheWhenRecheckingItsPlan() {
+        var plugin = mock(ReapwrightPlugin.class, RETURNS_DEEP_STUBS);
+        var plugins = plugin.getServer().getPluginManager();
+        var settings = new YamlConfiguration();
+        settings.set("tree-feller.integrations.worldguard",true);
+        when(plugin.getTreeFellerConfig()).thenReturn(settings);
+        when(plugins.isPluginEnabled("WorldGuard")).thenReturn(true);
+        when(plugins.getPlugin(anyString())).thenReturn(null);
+        var block = mock(Block.class);
+        var world = mock(World.class);
+        when(block.getWorld()).thenReturn(world);
+        when(world.isChunkLoaded(0,0)).thenReturn(true);
+        var where = new org.bukkit.Location(world,0,0,0);
+        when(block.getLocation()).thenReturn(where);
+        var target = mock(com.sk89q.worldedit.util.Location.class);
+        var player = mock(Player.class);
+        var local = mock(LocalPlayer.class);
+        var wgPlugin = mock(WorldGuardPlugin.class);
+        when(wgPlugin.wrapPlayer(player)).thenReturn(local);
+        var worldGuard = mock(WorldGuard.class, RETURNS_DEEP_STUBS);
+        var caches = new java.util.ArrayList<Object>();
+        try (var bukkit = mockStatic(Bukkit.class); var wg = mockStatic(WorldGuard.class);
+                var bridge = mockStatic(WorldGuardPlugin.class); var adapt = mockStatic(BukkitAdapter.class);
+                var queries = mockConstruction(RegionQuery.class, (query, context) -> {
+                    caches.add(context.arguments().getFirst());
+                    when(query.testBuild(target, local, Flags.BLOCK_BREAK)).thenReturn(caches.size() == 1);
+                    when(query.testBuild(target, local, Flags.BLOCK_PLACE)).thenReturn(true);
+                })) {
+            bukkit.when(Bukkit::getPluginManager).thenReturn(plugins);
+            wg.when(WorldGuard::getInstance).thenReturn(worldGuard);
+            bridge.when(WorldGuardPlugin::inst).thenReturn(wgPlugin);
+            adapt.when(() -> BukkitAdapter.adapt(where)).thenReturn(target);
+            var audit = new TreeProtectionAudit(plugin);
+            assertTrue(audit.canHarvest(player, List.of(block), List.of(block)));
+            assertFalse(audit.canHarvest(player, List.of(block), List.of(block)));
+            assertEquals(2, caches.size());
+            assertNotSame(caches.getFirst(), caches.getLast());
+        }
     }
 
     @Test public void cancelledCleanupNeverScansOrResumesLater() {

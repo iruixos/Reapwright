@@ -157,7 +157,7 @@ It supports the seven axe types (Wooden, Stone, Copper, Iron, Golden, Diamond an
 
 WayBridge and Nexora can protect registered sign supports and portal blocks from automatic tree harvesting. Use compatible integration APIs when running the plugins together.
 
-Tree Feller integration remains **experimental**. A disposable Paper build 88 server verified an allowed oak harvest with both plugins. Test region boundaries, logging and rollback with your own settings before enabling it in a player world.
+Tree Feller integration remains **experimental**. On a disposable Paper build 88 server, WorldGuard 7.0.22 stopped a queued harvest when a region began protecting the top log. CoreProtect 25.0 (local build, API 13) rolled back an allowed harvest, restoring five logs and 66 leaves in place of the sapling. Test region boundaries, logging and rollback with your own settings before enabling it in a player world.
 
 ```yaml
 tree-feller:
@@ -174,7 +174,7 @@ Do **not** enable Tree Feller in a protected player world with these integration
 
 - No atomic or best-effort rollback for an unexpected failure mid-harvest; an incomplete tree may remain.
 - Intentional axe-break acknowledgement can produce an incomplete tree by design.
-- WorldGuard/CoreProtect integration correctness and rollback are still unverified.
+- CoreProtect rollback was checked on a simple oak. Verify special blocks, inventories and your own region rules separately.
 - Detection uses conservative heuristics for adjacent trees, player attachments and unusual growth forms; no perfect ownership guarantee is implied.
 
 ## Commands and permissions
