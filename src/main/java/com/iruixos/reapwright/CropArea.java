@@ -1,6 +1,5 @@
 package com.iruixos.reapwright;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiPredicate;
@@ -16,44 +15,57 @@ final class CropArea {
         int first = size % 2 == 0 ? 1 - size : -size / 2;
         int last = size % 2 == 0 ? 0 : first;
         int extent = last - first + size;
-        boolean[][] field = new boolean[extent][extent];
+        // Read each position once. A negative mark is a barrier, a positive mark identifies a search.
+        int[] marks = new int[extent * extent];
         for (int x = 0; x < extent; x++) {
-            for (int z = 0; z < extent; z++) field[x][z] = mature.test(first + x, first + z);
+            for (int z = 0; z < extent; z++) {
+                if (!mature.test(first + x, first + z)) marks[x * extent + z] = -1;
+            }
         }
-        List<Cell> best = List.of();
-        int bestDistance = Integer.MAX_VALUE;
+        int origin = -first * extent - first;
+        if (marks[origin] < 0) return List.of();
+
+        // An 8x8 harvest compares 64 overlapping squares. Reuse the queue and retain just the winner.
+        int[] queue = new int[size * size];
+        int[] best = new int[queue.length];
+        int bestSize = 0, bestDistance = Integer.MAX_VALUE, search = 0;
         for (int x = first; x <= last; x++) {
             for (int z = first; z <= last; z++) {
-                List<Cell> cells = connected(field, first, x, z, size);
-                int centerX = 2*x + size - 1, centerZ = 2*z + size - 1;
-                int distance = centerX*centerX + centerZ*centerZ;
-                if (cells.size() > best.size() || (cells.size() == best.size() && distance < bestDistance)) {
-                    best = cells;
+                int count = connected(marks, extent, origin, x - first, z - first, size, ++search, queue);
+                int centerX = 2 * x + size - 1, centerZ = 2 * z + size - 1;
+                int distance = centerX * centerX + centerZ * centerZ;
+                if (count > bestSize || (count == bestSize && distance < bestDistance)) {
+                    int[] swap = best;
+                    best = queue;
+                    queue = swap;
+                    bestSize = count;
                     bestDistance = distance;
                 }
             }
         }
-        return best;
+        List<Cell> result = new ArrayList<>(bestSize);
+        for (int i = 0; i < bestSize; i++) {
+            result.add(new Cell(best[i] / extent + first, best[i] % extent + first));
+        }
+        return result;
     }
 
-    private static List<Cell> connected(boolean[][] field, int offset, int x, int z, int size) {
-        if (!field[-offset][-offset]) return List.of();
-        boolean[][] seen = new boolean[size][size];
-        List<Cell> cells = new ArrayList<>();
-        ArrayDeque<Cell> queue = new ArrayDeque<>();
-        queue.add(new Cell(0, 0));
-        seen[-x][-z] = true;
-        while (!queue.isEmpty()) {
-            Cell cell = queue.removeFirst();
-            cells.add(cell);
+    private static int connected(int[] marks, int extent, int origin, int minX, int minZ, int size,
+                                 int search, int[] queue) {
+        queue[0] = origin;
+        marks[origin] = search;
+        int count = 1;
+        for (int head = 0; head < count; head++) {
+            int x = queue[head] / extent, z = queue[head] % extent;
             for (int i = 0; i < DX.length; i++) {
-                int nx = cell.x + DX[i], nz = cell.z + DZ[i];
-                if (nx < x || nz < z || nx >= x + size || nz >= z + size
-                        || seen[nx-x][nz-z] || !field[nx-offset][nz-offset]) continue;
-                seen[nx-x][nz-z] = true;
-                queue.add(new Cell(nx, nz));
+                int nx = x + DX[i], nz = z + DZ[i];
+                if (nx < minX || nz < minZ || nx >= minX + size || nz >= minZ + size) continue;
+                int index = nx * extent + nz;
+                if (marks[index] < 0 || marks[index] == search) continue;
+                marks[index] = search;
+                queue[count++] = index;
             }
         }
-        return cells;
+        return count;
     }
 }
