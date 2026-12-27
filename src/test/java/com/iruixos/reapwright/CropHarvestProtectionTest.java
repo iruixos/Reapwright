@@ -259,7 +259,8 @@ public class CropHarvestProtectionTest {
         var cancelled = click();
         cancelled.setCancelled(true);
         plugin.onInteract(cancelled);
-        assertTrue(cancelled.isCancelled());
+        assertEquals(Event.Result.DENY, cancelled.useInteractedBlock());
+        assertEquals(Event.Result.DENY, cancelled.useItemInHand());
         verify(player, never()).sendActionBar(any(Component.class));
         verify(plugins, never()).callEvent(any());
         verifyUntouched();

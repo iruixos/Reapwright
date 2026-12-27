@@ -14,13 +14,21 @@ mvn clean verify
 
 Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.3.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
+Before preparing a release, run the following from a clean checkout after the build.
+
+```bash
+python3 tools/verify-release.py --tag release-2.4.3
+```
+
+The project version in `pom.xml` supplies the JAR name, plugin version and bundled config headers. The check compares the release tag, branch, packaged resources, Maven metadata and module contents. An existing local tag must point to the checked commit. This command prints the checksum and does not create a tag or publish anything.
+
 The build targets Paper API `26.4.1.build.88-beta`. WorldEdit 7.4.4, WorldGuard 7.0.20 and CoreProtect 24.1 are compile-time dependencies. All three integrations are optional on the server.
 
 ## Crop harvesting
 
-Hold a diamond or netherite hoe in your main hand and right-click fully grown wheat, carrots, potatoes, beetroot or nether wart. Both hoes work with Fortune and Mending. Each harvested crop replants immediately, using one seed or crop from its drops, or from your inventory if that option is enabled. If a harvest is blocked, look just above your hotbar for the reason.
+Hold a diamond or netherite hoe in your main hand and right-click fully grown wheat, carrots, potatoes, beetroot or nether wart. Both hoes work with Fortune and Mending. Each harvest pays for replanting from plain drops first, then from ordinary storage slots if enabled. Named and customized seeds or saplings are preserved. Previously denied follow-up clicks stay silent. An immature crop or a failed harvest check can display a reason above your hotbar.
 
-Configure the tools, crops, effects, Fortune bonus and harvest area in `config.yml`. The default area is one block and can be increased up to 9×9. Odd widths center on the clicked crop. Even widths choose the best connected square. Poisonous potatoes can optionally be composted or used in a brewing stand. Tree Feller settings live in `config-treefeller.yml`, and mining reward tables live in `config-mining.yml`.
+Configure the tools, crops, effects, Fortune bonus and harvest area in `config.yml`. The default area is one block and can be increased up to 9×9. Odd widths center on the clicked crop. Even widths choose the best connected square. Poisonous potatoes can optionally be composted by hand or hopper, or used in a brewing stand. The composter stops accepting deposits at level seven while the contents ripen. Tree Feller settings live in `config-treefeller.yml`, and mining reward tables live in `config-mining.yml`.
 
 On servers with LWC, Reapwright checks the lock at each crop directly. Mark & Mantle still protects guild and bounty sites. WorldGuard region rules, registered WayBridge and Nexora blocks, CoreProtect auditing and other plugins' harvest cancellations also apply.
 
@@ -58,11 +66,11 @@ It supports the seven axe types (Wooden, Stone, Copper, Iron, Golden, Diamond an
 - **Special blocks:** Silk Touch Bee Nests/Beehives preserve resident bees and honey level; non-Silk Touch harvesting releases bees with honeycomb drops. Associated nearby bees are angered. Creaking Hearts use Silk Touch/Fortune-aware handling. Cocoa, Shelf Mushrooms and Mangrove Propagules use growth-state-aware drops.
 - **Chat:** white brackets / light-green `Reapwright` prefix, concise durability messages, and a configurable 10-second per-player repeat-warning cooldown. Technical diagnostics are off by default.
 
-## Important: WorldGuard and CoreProtect
+## WorldGuard and CoreProtect
 
 WayBridge and Nexora can protect registered sign supports and portal blocks from automatic tree harvesting. Use compatible integration APIs when running the plugins together.
 
-The WorldGuard and CoreProtect Tree Feller integrations are **experimental and have not been live-tested** for region-boundary enforcement, complete logging, or rollback.
+Tree Feller integration remains **experimental**. A disposable Paper build 88 server verified an allowed oak harvest with both plugins. Test region boundaries, logging and rollback with your own settings before enabling it in a player world.
 
 ```yaml
 tree-feller:
@@ -138,7 +146,7 @@ Reapwright separates module settings into four files under `plugins/Reapwright/`
 
 At startup or reload, Reapwright moves a legacy `tree-feller:` section out of `config.yml` and into `config-treefeller.yml`. It saves the original main config as `config.yml.before-treefeller-migration.bak` before removing the section. Existing values in the dedicated Tree Feller file take precedence. If the dedicated file is missing, Reapwright also recognizes `reapwright-module-treefeller.yml` and leaves that file in place.
 
-Reapwright writes missing Tree Feller settings using the bundled defaults. It preserves existing settings and treats explicitly configured sapling-rate and bonus-loot tables, including empty tables, as complete. A file that is already up to date is left as-is. If migration fails, Tree Feller stays disabled until the config can be loaded.
+Reapwright writes missing Tree Feller settings using the bundled defaults. It preserves existing settings and treats explicitly configured sapling-rate and bonus-loot tables, including empty tables, as complete. A file that is already up to date is left as-is. A failed initial migration leaves Tree Feller disabled. A failed reload keeps the last working Tree Feller settings.
 
 On upgrade, Reapwright adds a missing `origin-tracking` section in audit mode and retains existing custom drop tables and module settings. Mining can still migrate from `reapwright-module-mining.yml` or `mining-drops.yml` when its dedicated config is missing. The original files are kept.
 
@@ -146,4 +154,4 @@ Legacy flat mining tables still load. Basalt, Blackstone, and Netherrack entries
 
 Each configuration starts with the Reapwright version that created it and the version that last wrote it. Older files without a recorded creation version show `unknown (legacy file)`. The modification version tracks plugin writes, including metadata added to an old file. Manual edits do not update it.
 
-`/reapwright reload` reloads all four configuration files. Restart after replacing the plugin JAR.
+`/reapwright reload` reloads all four configuration files. A failed load reports the affected files and retains the last working settings for those modules. Other valid modules can still reload. A successful Tree Feller reload cancels pending harvest plans. Restart after replacing the plugin JAR.

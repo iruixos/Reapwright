@@ -46,6 +46,15 @@ def verify(args):
     with ZipFile(jar) as archive:
         names = set(archive.namelist())
         require(len(names) == len(archive.infolist()) and archive.testzip() is None, "Duplicate or corrupt JAR entries")
+        resources = ROOT / "src/main/resources"
+        for resource in resources.rglob("*"):
+            if not resource.is_file():
+                continue
+            entry = resource.relative_to(resources).as_posix()
+            expected = resource.read_bytes()
+            if entry == "plugin.yml" or resource.match("config*.yml"):
+                expected = expected.replace(b"${project.version}", version.encode())
+            require(entry in names and archive.read(entry) == expected, f"Stale or missing resource {entry}")
         descriptor = archive.read("plugin.yml").decode()
         require(f"version: '{version}'" in descriptor.splitlines(), "plugin.yml version differs from Maven")
         api = paper.split(".build.")[0]
@@ -63,8 +72,13 @@ def verify(args):
                       "migration/landscaping-loot-dev3.yml"):
             require((entry in names) == beta, f"Wrong channel content for {entry}")
         require(("landscaping" in descriptor.lower()) == beta, "Wrong commands or permissions for channel")
-        if not beta:
+        if beta:
+            config = archive.read("config-landscaping.yml").decode()
+            require("enabled: false" in config.splitlines(), "Landscaping must be opt-in on beta")
+        else:
             require(not any("landscap" in n.lower() for n in names), "Unexpected beta files on main")
+            require(not any(b"landscaping" in archive.read(n).lower() for n in names if n.endswith(".class")),
+                    "Main still references Landscaping code or data files")
     print(f"{channel} · {tag} · Paper {paper}")
     print(f"{hashlib.sha256(jar.read_bytes()).hexdigest()}  {jar.name}")
 

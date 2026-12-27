@@ -14,11 +14,11 @@
 # Bee Nests and Beehives: Silk Touch preserves the block, resident bees, and
 # honey level; without Silk Touch, honeycomb drops and residents emerge angry.
 # Nearby bees associated with the broken hive are angered in either case.
-# WorldGuard and CoreProtect integration is optional and NOT runtime verified.
+# WorldGuard and CoreProtect integration is optional. Verify region boundaries and rollback on a test world.
 # Partial-harvest rollback is not yet implemented; back up test worlds.
 tree-feller:
   enabled: false
-  # UNVERIFIED optional integrations: opt in only after testing on a backup world.
+  # Opt in to each integration only after testing on a backup world.
   # SAFETY: If WorldGuard/CoreProtect is installed but its integration is disabled,
   # Tree Feller refuses automatic harvesting (it will NOT bypass protected regions
   # or make unlogged changes). Crop harvesting uses separate per-cell checks.
