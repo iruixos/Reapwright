@@ -74,7 +74,7 @@ public final class MiningBonusLoot implements Listener {
         origins.start();
     }
 
-    public void reload() {
+    public boolean reload() {
         File file = new File(plugin.getDataFolder(), CONFIG_FILE);
         YamlConfiguration config = new YamlConfiguration();
         // Preserve literal world names containing dots in the YAML mapping.
@@ -84,7 +84,21 @@ public final class MiningBonusLoot implements Listener {
                 plugin.saveResource(CONFIG_FILE, false);
             }
             config.load(file);
-            if (!config.contains("origin-tracking")) {
+            ModuleConfigFiles.checkBooleans(config, "enabled");
+            for (String key : List.of("bonus-loot", "eligible-tools", "origin-tracking", "drops", "ore-drops", "world-drops")) {
+                if (config.isSet(key) && !config.isConfigurationSection(key)) {
+                    throw new InvalidConfigurationException(key + " must be a YAML section");
+                }
+            }
+            if (config.isSet("enabled-blocks") && !config.isList("enabled-blocks")) {
+                throw new InvalidConfigurationException("enabled-blocks must be a list");
+            }
+            if (config.isSet("bonus-loot")) ModuleConfigFiles.checkBooleans(config.getConfigurationSection("bonus-loot"), "enabled");
+            if (config.isSet("eligible-tools")) ModuleConfigFiles.checkBooleans(config.getConfigurationSection("eligible-tools"), "diamond", "netherite");
+            if (config.isSet("origin-tracking")) {
+                ModuleConfigFiles.checkBooleans(config.getConfigurationSection("origin-tracking"),
+                        "coreprotect-history", "trust-day-one-history");
+            } else {
                 try (var stream = plugin.getResource(CONFIG_FILE)) {
                     if (stream == null) throw new IOException("Bundled Mining defaults are missing");
                     var defaults = new YamlConfiguration();
@@ -94,15 +108,12 @@ public final class MiningBonusLoot implements Listener {
                     ConfigVersionComments.addSection(config, "origin-tracking", section.getValues(false),
                             file.toPath(), plugin.getPluginMeta().getVersion());
                 }
-            } else if (!config.isConfigurationSection("origin-tracking")) {
-                throw new InvalidConfigurationException("origin-tracking must be a YAML section");
             }
             ConfigVersionComments.ensure(file.toPath(), plugin.getPluginMeta().getVersion(), plugin.getLogger());
         } catch (IOException | InvalidConfigurationException error) {
-            enabled = false;
-            plugin.getLogger().severe("Mining disabled because " + CONFIG_FILE + " could not be loaded: " + error.getMessage());
-            logStatus(0);
-            return;
+            plugin.getLogger().severe("Mining kept its current settings. Could not load " + CONFIG_FILE
+                    + ": " + error.getMessage());
+            return false;
         }
         boolean nextEnabled = config.getBoolean("enabled", false);
         ConfigurationSection bonusLoot = config.getConfigurationSection("bonus-loot");
@@ -167,6 +178,7 @@ public final class MiningBonusLoot implements Listener {
         manualTools.clear();
         origins.configure(config.getConfigurationSection("origin-tracking"), isBonusLootActive());
         logStatus(nextBlocks.size());
+        return true;
     }
 
     private void logStatus(int allowedBlockTypes) {

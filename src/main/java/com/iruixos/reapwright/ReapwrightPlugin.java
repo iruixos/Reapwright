@@ -48,13 +48,16 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     private boolean potatoRecipeActive;
     private com.iruixos.reapwright.treefeller.TreeProtectionAudit cropProtection;
     private com.iruixos.reapwright.treefeller.TreeFeller treeFeller;
-    private YamlConfiguration treeFellerConfig;
+    private YamlConfiguration treeFellerConfig = new YamlConfiguration();
     private com.iruixos.reapwright.mining.MiningBonusLoot miningBonusLoot;
-    private Set<Material> allowedTools;
-    private Set<Material> enabledCrops;
+    private Set<Material> allowedTools = Set.of();
+    private Set<Material> enabledCrops = Set.of();
     private int harvestWidth;
     private boolean harvestParticles;
     private boolean harvestSound;
+    private boolean composting;
+    private double compostChance;
+    private boolean potatoBrewing;
 
     @Override public void onEnable() {
         printStartupBanner();
@@ -105,15 +108,27 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         return result;
     }
 
-    private void loadSettings() {
-        loadTreeFellerConfig();
+    /** Config and Tree Feller share a legacy migration. Validate before applying or writing either. */
+    private boolean loadSettings() {
+        YamlConfiguration main;
+        try {
+            main = ModuleConfigFiles.readMain(getDataFolder().toPath().resolve("config.yml"));
+        } catch (IOException | InvalidConfigurationException error) {
+            getLogger().severe("Could not load config.yml. Keeping current settings: " + error.getMessage());
+            return false;
+        }
+        boolean treesLoaded = loadTreeFellerConfig(main);
         reloadConfig();
         allowedTools = materials("allowed-tools");
         enabledCrops = materials("enabled-crops");
         harvestWidth = Math.max(1, Math.min(9, getConfig().getInt("harvest-area-size", 1)));
         harvestParticles = getConfig().getBoolean("harvest-effects.particles", true);
         harvestSound = getConfig().getBoolean("harvest-effects.sound", true);
+        composting = getConfig().getBoolean("poisonous-potatoes.composting.enabled", true);
+        compostChance = Math.clamp(getConfig().getDouble("poisonous-potatoes.composting.chance", 0.65), 0.0, 1.0);
+        potatoBrewing = getConfig().getBoolean("poisonous-potatoes.brewing.enabled", true);
         syncPotatoRecipe();
+        return treesLoaded;
     }
 
     /** Dedicated Tree Feller configuration; preserves the existing tree-feller.* path. */
@@ -121,19 +136,20 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         return treeFellerConfig;
     }
 
-    private void loadTreeFellerConfig() {
+    private boolean loadTreeFellerConfig(YamlConfiguration main) {
         String fileName = TreeFellerConfigFiles.FILE_NAME;
         try (InputStream stream = getResource(fileName)) {
             if (stream == null) throw new IOException("Bundled " + fileName + " is missing");
             YamlConfiguration defaults = new YamlConfiguration();
             defaults.options().parseComments(true);
             defaults.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-            treeFellerConfig = TreeFellerConfigFiles.load(getDataFolder().toPath(), defaults, getPluginMeta().getVersion(), getLogger());
+            treeFellerConfig = TreeFellerConfigFiles.load(getDataFolder().toPath(), main, defaults,
+                    getPluginMeta().getVersion(), getLogger());
+            return true;
         } catch (IOException | InvalidConfigurationException error) {
-            treeFellerConfig = new YamlConfiguration();
-            treeFellerConfig.set("tree-feller.enabled", false);
-            getLogger().log(java.util.logging.Level.SEVERE, "Tree Feller disabled because its configuration "
-                    + "could not be loaded or migrated. Check config.yml and " + fileName + ".", error);
+            getLogger().severe("Tree Feller kept its current settings. Check config.yml and " + fileName
+                    + ": " + error.getMessage());
+            return false;
         }
     }
 
@@ -235,8 +251,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     }
 
     private void syncPotatoRecipe() {
-        boolean enabled = getConfig().getBoolean("poisonous-potatoes.brewing.enabled", true);
-        if (!enabled) {
+        if (!potatoBrewing) {
             if (potatoRecipeActive) getServer().removeRecipe(potatoRecipeKey);
             potatoRecipeActive = false;
         } else if (!potatoRecipeActive || getServer().getRecipe(potatoRecipeKey) == null) {
@@ -336,11 +351,14 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("You do not have permission.");
             return true;
         }
-        loadSettings();
-        if (miningBonusLoot != null) miningBonusLoot.reload();
-        if (treeFeller != null) treeFeller.logStatus();
-        if (hearthkeeper.reload()) sender.sendMessage("Reapwright configuration reloaded.");
-        else sender.sendMessage("Hearthkeeper kept its previous settings. Check config-hearthkeeper.yml and the server log. Other modules reloaded.");
+        List<String> failures = new ArrayList<>();
+        if (!loadSettings()) failures.add("config.yml / " + TreeFellerConfigFiles.FILE_NAME);
+        if (!miningBonusLoot.reload()) failures.add("config-mining.yml");
+        treeFeller.logStatus();
+        if (!hearthkeeper.reload()) failures.add("config-hearthkeeper.yml");
+        if (failures.isEmpty()) sender.sendMessage("Reapwright configuration reloaded.");
+        else sender.sendMessage("Reload incomplete. Previous settings remain active for the failed modules. Check "
+                + String.join(", ", failures) + " and the server log.");
         return true;
     }
 

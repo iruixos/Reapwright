@@ -21,12 +21,12 @@ final class TreeFellerConfigFiles {
 
     private TreeFellerConfigFiles() {}
 
-    static YamlConfiguration load(Path directory, YamlConfiguration defaults, String version, Logger logger)
+    static YamlConfiguration load(Path directory, YamlConfiguration main, YamlConfiguration defaults,
+                                  String version, Logger logger)
             throws IOException, InvalidConfigurationException {
         Path mainFile = directory.resolve("config.yml");
         Path moduleFile = directory.resolve(FILE_NAME);
         Path previousFile = directory.resolve(PREVIOUS_FILE);
-        YamlConfiguration main = read(mainFile);
         boolean migrate = main.isSet(SECTION);
         if (migrate) {
             checkTreeFellerSection(main, mainFile);
@@ -75,6 +75,10 @@ final class TreeFellerConfigFiles {
         if (config.isSet(SECTION) && !config.isConfigurationSection(SECTION)) {
             throw new IOException(file.getFileName() + " must contain a YAML mapping at " + SECTION);
         }
+        ModuleConfigFiles.checkBooleans(config, "tree-feller.enabled", "tree-feller.break-leaves",
+                "tree-feller.auto-replant", "tree-feller.orphan-leaf-cleanup", "tree-feller.domino.enabled",
+                "tree-feller.integrations.worldguard", "tree-feller.integrations.coreprotect",
+                "tree-feller.bonus-loot.enabled", "tree-feller.sapling-drops.enabled");
     }
 
     private static boolean migrateDiamondOption(YamlConfiguration config) {
