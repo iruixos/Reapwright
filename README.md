@@ -14,13 +14,15 @@ mvn clean verify
 
 Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.3.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
-Before preparing a release, run the following from a clean checkout after the build.
+For a release, run this from a clean Git checkout with Python 3.9 or later.
 
 ```bash
-python3 tools/verify-release.py --tag release-2.4.3
+python3 tools/verify-release.py --build --tag release-2.4.3
 ```
 
-The project version in `pom.xml` supplies the JAR name, plugin version and bundled config headers. The check compares the release tag, branch, packaged resources, Maven metadata and module contents. An existing local tag must point to the checked commit. This command prints the checksum and does not create a tag or publish anything.
+The command exports the current commit as a source ZIP, runs Maven tests and packaging from that ZIP and verifies the JAR. Both files go into `target/` with SHA-256 checksums printed to the terminal. Omit `--build` to check an existing Maven build, including one made from an extracted ZIP.
+
+The version in `pom.xml` supplies the JAR name, plugin version and config headers. The check compares the proposed tag, branch, packaged resources, Maven metadata and module contents. An existing local tag must point to the checked commit. Tagging and publication are separate steps.
 
 The build targets Paper API `26.4.1.build.88-beta`. WorldEdit 7.4.4, WorldGuard 7.0.20 and CoreProtect 24.1 are compile-time dependencies. All three integrations are optional on the server.
 
