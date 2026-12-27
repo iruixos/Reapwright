@@ -80,7 +80,7 @@ final class LandOrigins implements Listener {
         if (known.sampled() && !history.readyForSample(b.getWorld(), p.x() >> 4, p.z() >> 4, db.coverage(p)))
             return new State(UNKNOWN, known.revision(), known.epoch());
         if (sample && known.origin() == UNKNOWN && known.revision() == 0 && supported(material)
-                && b.getType() == material && loaded(b) && db.canSample(p)
+                && loaded(b) && b.getType() == material && db.canSample(p)
                 && history.readyForSample(b.getWorld(), p.x() >> 4, p.z() >> 4, db.coverage(p))
                 && TerrainSample.matches(b, this::usableWitness))
             return new State(PRESUMED_NATURAL, known.revision(), known.epoch(), true);
@@ -117,21 +117,26 @@ final class LandOrigins implements Listener {
             return;
         }
         flushMotion(true);
-        for (Pos p : List.copyOf(changes.keySet())) apply(p, true);
-        for (var f : launches.values()) {
-            var b = f.event.getBlock();
-            if (!f.event.isCancelled() && loaded(b) && b.getType() != f.material)
-                db.spend(Pos.of(b), f.material, f.state);
-        }
-        launches.clear();
-        for (var f : landings.values()) {
-            var b = f.event.getBlock();
-            if (!f.event.isCancelled() && loaded(b) && b.getType() == f.material && db.current(Pos.of(b), f.state))
-                db.mark(Pos.of(b), UNKNOWN, f.material);
-            db.abandon(f.event.getEntity().getUniqueId());
-        }
-        landings.clear();
-        pendingGravity.clear();
+        if (changes.isEmpty() && launches.isEmpty() && landings.isEmpty()) return;
+        // Confirm late event outcomes in order, using a single durable transaction for this tick.
+        db.atomic(() -> {
+            for (Pos p : List.copyOf(changes.keySet())) apply(p, true);
+            for (var f : launches.values()) {
+                var b = f.event.getBlock();
+                if (!f.event.isCancelled() && loaded(b) && b.getType() != f.material)
+                    db.spend(Pos.of(b), f.material, f.state);
+            }
+            launches.clear();
+            for (var f : landings.values()) {
+                var b = f.event.getBlock();
+                if (!f.event.isCancelled() && loaded(b) && b.getType() == f.material && db.current(Pos.of(b), f.state))
+                    db.mark(Pos.of(b), UNKNOWN, f.material);
+                db.abandon(f.event.getEntity().getUniqueId());
+            }
+            landings.clear();
+            pendingGravity.clear();
+            return null;
+        });
     }
     void observeRemoval(BlockBreakEvent event, Material before) {
         change(event.getBlock(), before, null, DISTURBED, event);
@@ -255,11 +260,15 @@ final class LandOrigins implements Listener {
     }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void explode(EntityExplodeEvent e) {
-        for (var b : e.blockList()) change(b, b.getType(), null, DISTURBED, e);
+        exploded(e.getExplosionResult(), e.blockList(), e);
     }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void explode(BlockExplodeEvent e) {
-        for (var b : e.blockList()) change(b, b.getType(), null, DISTURBED, e);
+        exploded(e.getExplosionResult(), e.blockList(), e);
+    }
+    private void exploded(ExplosionResult result, List<Block> blocks, Cancellable event) {
+        if (!tracking() || (result != ExplosionResult.DESTROY && result != ExplosionResult.DESTROY_WITH_DECAY)) return;
+        for (Block block : blocks) change(block, block.getType(), null, DISTURBED, event);
     }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void changing(EntityChangeBlockEvent e) {
@@ -432,15 +441,28 @@ final class LandOrigins implements Listener {
             detachEdit = null;
         }
     }
+    private static final Set<String> HISTORY_CHANGES = Set.of("rollback", "rb", "restore", "rs", "undo", "purge", "apply");
+
     static boolean disruptive(String command) {
         var args = command.toLowerCase(Locale.ROOT).strip().replaceFirst("^/+", "").split("\\s+");
-        String key = args[0].replaceFirst("^.*:", "");
-        return (Set.of("co", "core", "coreprotect").contains(key) && args.length > 1
-                       && Set.of("rollback", "rb", "restore", "rs", "undo", "purge", "apply").contains(args[1]))
-                || Set.of("fill", "clone", "setblock", "place", "function").contains(key)
-                || key.equals("execute") && Arrays.asList(args).contains("run")
-                && disruptive(String.join(
-                        " ", Arrays.copyOfRange(args, Arrays.asList(args).indexOf("run") + 1, args.length)));
+        // A chain of execute ... run commands needs one tokenization and no recursion.
+        int i = 0;
+        while (i < args.length) {
+            String key = args[i++];
+            key = key.substring(key.lastIndexOf(':') + 1);
+            switch (key) {
+                case "co", "core", "coreprotect" -> {
+                    return i < args.length && HISTORY_CHANGES.contains(args[i]);
+                }
+                case "fill", "clone", "setblock", "place", "function" -> { return true; }
+                case "execute" -> {
+                    while (i < args.length && !args[i].equals("run")) i++;
+                    i++;
+                }
+                default -> { return false; }
+            }
+        }
+        return false;
     }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void external(PlayerCommandPreprocessEvent e) {

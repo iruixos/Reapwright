@@ -141,4 +141,18 @@ public class DeferredCommitTest {
         assertEquals(0, independentRead("SELECT COUNT(*) FROM cells"));
         assertEquals(0, independentRead("SELECT COUNT(*) FROM awards"));
     }
+
+    @Test
+    public void failedStandaloneMarkPreservesTheLandingAndSuspendsTheLedger() throws Exception {
+        try (var db = new LandStore(file())) {
+            db.update("INSERT INTO landed VALUES(?,?,?,?,?,?,?)", pos.world(), pos.x(), pos.y(), pos.z(),
+                    UUID.randomUUID(), "flight", "SAND");
+            db.update("CREATE TRIGGER fail_mark BEFORE INSERT ON cells BEGIN SELECT RAISE(ABORT,'fixture'); END");
+            assertThrows(IllegalStateException.class, () -> db.mark(pos, MiningOrigin.PLACED, Material.DIRT));
+            assertFalse(db.healthy());
+        }
+        assertEquals(1, independentRead("SELECT COUNT(*) FROM landed"));
+        assertEquals(0, independentRead("SELECT COUNT(*) FROM cells"));
+        assertEquals(1, independentRead("SELECT dirty FROM meta"));
+    }
 }

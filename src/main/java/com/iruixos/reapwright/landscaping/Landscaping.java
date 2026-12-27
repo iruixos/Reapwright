@@ -186,9 +186,13 @@ public final class Landscaping implements Listener {
             }
             publishCommitted(false);
             origins.tick();
-            var completed = new ArrayList<>(pending.values());
-            pending.clear();
-            writeBreaks(completed);
+            if (!pending.isEmpty()) {
+                var completed = List.copyOf(pending.values());
+                pending.clear();
+                writeBreaks(completed);
+            } else if (!delivered.isEmpty()) {
+                writeBreaks(List.of()); // The last delivery still needs its receipt on an idle tick.
+            }
             history.tick();
             if (!roots.isEmpty() && Bukkit.getCurrentTick() % 100 == 0)
                 roots.values().removeIf(r -> Bukkit.getCurrentTick() - r.tick >= 6000);
@@ -254,7 +258,9 @@ public final class Landscaping implements Listener {
         if (!supported && !starter)
             return;
         Key key = new Key(p.getUniqueId(), Pos.of(b));
-        Tool tool = Tool.capture(p.getInventory().getItemInMainHand());
+        // Paused tracking still spends the revision, but needs no enchantments or biome lookup.
+        boolean rewards = c != null && c.enabled && c.bonus;
+        Tool tool = starter || (rewards && !vein) ? Tool.capture(p.getInventory().getItemInMainHand()) : null;
         if (starter) {
             Root old = roots.get(key);
             if (tool.allowed(c) || old != null) {
@@ -291,12 +297,12 @@ public final class Landscaping implements Listener {
             counts.merge("over capacity", 1L, Long::sum);
             return;
         }
-        boolean survival = p.getGameMode() == GameMode.SURVIVAL && p.isOnline();
-        boolean permission = p.hasPermission(USE);
-        String biome = b.getBiome().getKey().toString();
+        boolean survival = rewards && p.getGameMode() == GameMode.SURVIVAL && p.isOnline();
+        boolean permission = rewards && p.hasPermission(USE);
+        String biome = rewards ? b.getBiome().getKey().toString() : null;
         Material material = b.getType();
         World world = b.getWorld();
-        boolean canRoll = c != null && c.enabled && c.bonus && survival && permission
+        boolean canRoll = rewards && survival && permission
                 && tool != null && tool.allowed(c) && !tool.silk && c.blocks.contains(material)
                 && c.table(world.getName(), world.getEnvironment()).getOrDefault(material, List.of())
                         .stream().anyMatch(entry -> entry.applies(biome));
@@ -307,6 +313,7 @@ public final class Landscaping implements Listener {
     }
     @EventHandler(priority = EventPriority.LOWEST)
     public void drops(BlockDropItemEvent e) {
+        if (pending.isEmpty()) return;
         var a = pending.get(new Key(e.getPlayer().getUniqueId(), Pos.of(e.getBlock())));
         if (a != null && !a.vein && a.material == e.getBlockState().getType() && a.drop == null)
             a.drop = new Drop(e, e.getItems(), !e.getItems().isEmpty());
@@ -326,6 +333,7 @@ public final class Landscaping implements Listener {
     }
 
     private void flushArea(Predicate<Pos> unloading) {
+        if (pending.isEmpty() && committing.isEmpty()) return;
         var completed = new ArrayList<Attempt>();
         var iterator = pending.entrySet().iterator();
         while (iterator.hasNext()) {

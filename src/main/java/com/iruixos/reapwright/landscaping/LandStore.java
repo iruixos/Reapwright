@@ -367,16 +367,20 @@ final class LandStore implements AutoCloseable {
         return new State(kind, 0, epoch);
     }
     synchronized void mark(Pos p, MiningOrigin kind, Material type) {
-        update("DELETE FROM landed WHERE w=? AND x=? AND y=? AND z=?", p.world, p.x, p.y, p.z);
-        update("INSERT INTO cells VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(w,x,y,z) DO UPDATE SET "
-               + "kind=excluded.kind,mat=excluded.mat,epoch=excluded.epoch,rev=cells.rev+1",
-                p.world, p.x, p.y, p.z, kind.name(), type.name(), epoch);
-        var page = pages.get(Section.of(p));
-        if (page != null) {
-            int index = index(p.x, p.y, p.z);
-            var old = page.get(index);
-            page.put(index, new Cell(kind, type.name(), epoch, old == null ? 1 : old.revision + 1, false));
-        }
+        // A landing and its replacement revision are one change, including standalone WorldEdit callbacks.
+        atomic(() -> {
+            update("DELETE FROM landed WHERE w=? AND x=? AND y=? AND z=?", p.world, p.x, p.y, p.z);
+            update("INSERT INTO cells VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(w,x,y,z) DO UPDATE SET "
+                   + "kind=excluded.kind,mat=excluded.mat,epoch=excluded.epoch,rev=cells.rev+1",
+                    p.world, p.x, p.y, p.z, kind.name(), type.name(), epoch);
+            var page = pages.get(Section.of(p));
+            if (page != null) {
+                int index = index(p.x, p.y, p.z);
+                var old = page.get(index);
+                page.put(index, new Cell(kind, type.name(), epoch, old == null ? 1 : old.revision + 1, false));
+            }
+            return null;
+        });
     }
     private void markTransferred(Pos pos, MiningOrigin kind, Material material, boolean sampled) {
         mark(pos, sampled ? MiningOrigin.UNKNOWN : kind, material);
