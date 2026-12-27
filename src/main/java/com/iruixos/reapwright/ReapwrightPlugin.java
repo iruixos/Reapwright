@@ -55,8 +55,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     private int harvestWidth;
     private boolean harvestParticles;
     private boolean harvestSound;
-    private boolean composting;
-    private double compostChance;
+    private final PotatoComposting composting = new PotatoComposting(this);
     private boolean potatoBrewing;
 
     @Override public void onEnable() {
@@ -66,6 +65,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         cropProtection = new com.iruixos.reapwright.treefeller.TreeProtectionAudit(this);
         loadSettings();
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(composting, this);
         treeFeller = new com.iruixos.reapwright.treefeller.TreeFeller(this);
         getServer().getPluginManager().registerEvents(treeFeller, this);
         miningBonusLoot = new com.iruixos.reapwright.mining.MiningBonusLoot(this);
@@ -124,8 +124,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         harvestWidth = Math.max(1, Math.min(9, getConfig().getInt("harvest-area-size", 1)));
         harvestParticles = getConfig().getBoolean("harvest-effects.particles", true);
         harvestSound = getConfig().getBoolean("harvest-effects.sound", true);
-        composting = getConfig().getBoolean("poisonous-potatoes.composting.enabled", true);
-        compostChance = Math.clamp(getConfig().getDouble("poisonous-potatoes.composting.chance", 0.65), 0.0, 1.0);
+        composting.configure(getConfig());
         potatoBrewing = getConfig().getBoolean("poisonous-potatoes.brewing.enabled", true);
         syncPotatoRecipe();
         return treesLoaded;
@@ -158,79 +157,6 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         if (hearthkeeper != null) hearthkeeper.stop();
         if (potatoRecipeActive) getServer().removeRecipe(potatoRecipeKey);
         potatoRecipeActive = false;
-    }
-
-    // Composter support: mimic the standard potato chance, without changing global vanilla recipes.
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onCompost(org.bukkit.event.player.PlayerInteractEvent event) {
-        if (!getConfig().getBoolean("poisonous-potatoes.composting.enabled", true)) return;
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
-        Block block = event.getClickedBlock();
-        if (block == null || block.getType() != Material.COMPOSTER) return;
-        Player player = event.getPlayer();
-        ItemStack held = player.getInventory().getItemInMainHand();
-        if (held.getType() != Material.POISONOUS_POTATO) return;
-        if (!(block.getBlockData() instanceof org.bukkit.block.data.Levelled level)) return;
-        if (level.getLevel() >= 8) return;
-        event.setCancelled(true);
-        if (player.getGameMode() != GameMode.CREATIVE) {
-            if (held.getAmount() == 1) player.getInventory().setItemInMainHand(null);
-            else held.setAmount(held.getAmount() - 1);
-        }
-        double chance = Math.max(0, Math.min(1, getConfig().getDouble("poisonous-potatoes.composting.chance", 0.65)));
-        boolean success = ThreadLocalRandom.current().nextDouble() < chance;
-        if (success) {
-            level.setLevel(level.getLevel() + 1);
-            block.setBlockData(level);
-        }
-        block.getWorld().playEffect(block.getLocation(), org.bukkit.Effect.COMPOSTER_FILL_ATTEMPT,
-                success ? 1 : 0);
-    }
-
-    // Vanilla composters do not accept poisonous potatoes. Handle hopper insertion
-    // through the inventory transfer event while leaving ordinary items untouched.
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onPoisonousPotatoHopper(org.bukkit.event.inventory.InventoryMoveItemEvent event) {
-        if (!getConfig().getBoolean("poisonous-potatoes.composting.enabled", true)) return;
-        if (event.getItem().getType() != Material.POISONOUS_POTATO) return;
-        org.bukkit.Location destination = event.getDestination().getLocation();
-        if (destination == null || destination.getWorld() == null) return;
-        Block block = destination.getBlock();
-        if (block.getType() != Material.COMPOSTER) return;
-        if (!(block.getBlockData() instanceof org.bukkit.block.data.Levelled level)) return;
-        if (level.getLevel() >= 8) return;
-
-        // Prevent vanilla insertion (which rejects the item), then consume exactly
-        // one item from the source and perform a custom composting attempt.
-        event.setCancelled(true);
-        org.bukkit.inventory.Inventory source = event.getSource();
-        int slot = -1;
-        for (int i = 0; i < source.getSize(); i++) {
-            ItemStack stack = source.getItem(i);
-            if (stack != null && stack.getType() == Material.POISONOUS_POTATO
-                    && stack.isSimilar(event.getItem())) { slot = i; break; }
-        }
-        if (slot < 0) return;
-        final int sourceSlot = slot;
-        // Defer inventory mutation until after the cancelled transfer completes.
-        getServer().getScheduler().runTask(this, () -> {
-            if (block.getType() != Material.COMPOSTER) return;
-            if (!(block.getBlockData() instanceof org.bukkit.block.data.Levelled current)
-                    || current.getLevel() >= 8) return;
-            ItemStack stack = source.getItem(sourceSlot);
-            if (stack == null || stack.getType() != Material.POISONOUS_POTATO) return;
-            if (stack.getAmount() <= 1) source.setItem(sourceSlot, null);
-            else { stack.setAmount(stack.getAmount() - 1); source.setItem(sourceSlot, stack); }
-            double chance = Math.max(0, Math.min(1,
-                    getConfig().getDouble("poisonous-potatoes.composting.chance", 0.65)));
-            boolean success = ThreadLocalRandom.current().nextDouble() < chance;
-            if (success) {
-                current.setLevel(current.getLevel() + 1);
-                block.setBlockData(current);
-            }
-            block.getWorld().playEffect(block.getLocation(), org.bukkit.Effect.COMPOSTER_FILL_ATTEMPT,
-                    success ? 1 : 0);
-        });
     }
 
     private static ItemStack potion(PotionType type) {
