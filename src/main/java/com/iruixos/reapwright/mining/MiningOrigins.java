@@ -2,6 +2,7 @@ package com.iruixos.reapwright.mining;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -81,7 +82,7 @@ final class MiningOrigins implements Listener {
         warmHistory = bonusesActive;
         plugin.getLogger().info("Mining origin tracking: " + mode.name().toLowerCase(Locale.ROOT) + ", history "
                 + history.provider() + ", trust day-one coverage " + trustDayOne + ".");
-        if (warmHistory) for (Player player : Bukkit.getOnlinePlayers()) warmNearby(player.getLocation());
+        if (canWarmHistory()) for (Player player : Bukkit.getOnlinePlayers()) warmNearby(player.getLocation());
     }
 
     MiningOrigin origin(Block block) {
@@ -193,12 +194,13 @@ final class MiningOrigins implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onExplosion(EntityExplodeEvent event) { disturbed(event.blockList()); }
+    public void onExplosion(EntityExplodeEvent event) { disturbed(event.getExplosionResult(), event.blockList()); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onBlockExplosion(BlockExplodeEvent event) { disturbed(event.blockList()); }
+    public void onBlockExplosion(BlockExplodeEvent event) { disturbed(event.getExplosionResult(), event.blockList()); }
 
-    private void disturbed(List<Block> blocks) {
+    private void disturbed(ExplosionResult result, List<Block> blocks) {
+        if (result != ExplosionResult.DESTROY && result != ExplosionResult.DESTROY_WITH_DECAY) return;
         for (Block b : blocks) if (MiningBonusLoot.tracked(b.getType())) mark(b, MiningOrigin.DISTURBED, null);
     }
 
@@ -265,12 +267,12 @@ final class MiningOrigins implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        if (warmHistory) warmNearby(event.getPlayer().getLocation());
+        if (canWarmHistory()) warmNearby(event.getPlayer().getLocation());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
-        if (!warmHistory) return;
+        if (!canWarmHistory()) return;
         Location from = event.getFrom(), to = event.getTo();
         if (to != null && (from.getWorld() != to.getWorld() || from.getBlockX() >> 4 != to.getBlockX() >> 4
                 || from.getBlockZ() >> 4 != to.getBlockZ() >> 4)) warmNearby(to);
@@ -279,9 +281,13 @@ final class MiningOrigins implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(BlockDamageEvent event) {
         Block b = event.getBlock();
-        if (warmHistory && MiningBonusLoot.tracked(b.getType()) && !local.observedGeneration(b.getChunk())) {
+        if (canWarmHistory() && MiningBonusLoot.tracked(b.getType()) && !local.observedGeneration(b.getChunk())) {
             history.resolve(b);
         }
+    }
+
+    private boolean canWarmHistory() {
+        return warmHistory && history.available();
     }
 
     private void warmNearby(Location location) {

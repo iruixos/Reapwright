@@ -290,22 +290,27 @@ public final class MiningBonusLoot implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void rememberManualTool(BlockBreakEvent event) {
-        if (!isBonusLootActive() || !event.isDropItems() || event.getPlayer().getGameMode() != GameMode.SURVIVAL) return;
+        if (!isBonusLootActive() || !event.isDropItems()) return;
+        var block = event.getBlock();
+        Material material = block.getType();
+        if (!tracked(material) || !rewardsMaterial(block.getWorld(), material)) return;
+        Player player = event.getPlayer();
+        if (player.getGameMode() != GameMode.SURVIVAL) return;
         int tick = Bukkit.getCurrentTick();
         if (manualToolsTick != tick) {
             manualTools.clear();
             manualToolsTick = tick;
         }
-        Player player = event.getPlayer();
         MiningTool tool = MiningTool.capture(player.getInventory().getItemInMainHand());
-        if (eligiblePlayerAndTool(player, tool) && rewardsMaterial(event.getBlock().getWorld(), event.getBlock().getType()))
-            manualTools.put(new ManualBreak(player.getUniqueId(), event.getBlock().getLocation()),
-                    new ManualReward(tool, origin(event.getBlock())));
+        if (eligiblePlayerAndTool(player, tool)) {
+            manualTools.put(new ManualBreak(player.getUniqueId(), block.getLocation()),
+                    new ManualReward(tool, origin(block)));
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockDrops(BlockDropItemEvent event) {
-        if (!isBonusLootActive() || manualToolsTick != Bukkit.getCurrentTick()) return;
+        if (manualTools.isEmpty() || !isBonusLootActive() || manualToolsTick != Bukkit.getCurrentTick()) return;
         // Paper has already applied durability by the time the drop event fires.
         ManualReward pending = manualTools.remove(new ManualBreak(event.getPlayer().getUniqueId(),
                 event.getBlock().getLocation()));
@@ -323,8 +328,8 @@ public final class MiningBonusLoot implements Listener {
     }
 
     Map<Material, List<Reward>> rewardsFor(World world) {
-        return worldRewards.getOrDefault(world.getName(),
-                environmentRewards.getOrDefault(world.getEnvironment(), Map.of()));
+        var override = worldRewards.get(world.getName());
+        return override != null ? override : environmentRewards.getOrDefault(world.getEnvironment(), Map.of());
     }
 
     boolean rewardsMaterial(World world, Material material) {

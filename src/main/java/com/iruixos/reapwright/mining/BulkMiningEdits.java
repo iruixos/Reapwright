@@ -81,8 +81,10 @@ final class BulkMiningEdits {
     }
 
     void flush(World selected, int limit) {
-        List<Area> batch = new ArrayList<>();
+        List<Area> batch;
         synchronized (this) {
+            if (pending.isEmpty()) return;
+            batch = new ArrayList<>(Math.min(pending.size(), limit));
             for (Area area : pending.keySet()) {
                 if (selected == null || area.world().equals(selected)) batch.add(area);
                 if (batch.size() >= limit) break;

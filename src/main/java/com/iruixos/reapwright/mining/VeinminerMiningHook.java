@@ -125,17 +125,17 @@ public final class VeinminerMiningHook implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onStartingBreak(BlockBreakEvent event) {
-        if (veinBreak.isInstance(event)) return;
+        if (veinBreak.isInstance(event) || (!mining.isBonusLootActive() && origins.isEmpty())) return;
         Player player = event.getPlayer();
         Block block = event.getBlock();
         BlockKey key = BlockKey.at(player, block.getLocation());
-        MiningBonusLoot.MiningTool tool = MiningBonusLoot.MiningTool.capture(player.getInventory().getItemInMainHand());
-        int tick = Bukkit.getCurrentTick();
-        BreakOrigin previous = origins.get(key);
         if (!mining.isBonusLootActive() || mining.rewardsFor(block.getWorld()).isEmpty()) {
             origins.remove(key);
             return;
         }
+        MiningBonusLoot.MiningTool tool = MiningBonusLoot.MiningTool.capture(player.getInventory().getItemInMainHand());
+        int tick = Bukkit.getCurrentTick();
+        BreakOrigin previous = origins.get(key);
         boolean eligible = event.isDropItems() && mining.eligiblePlayerAndTool(player, tool);
         // A real, ineligible mixed-group vein may deliver its drops after a later eligible run.
         // Keep a tombstone for potential running veins. Ignore ordinary ineligible block breaks.
@@ -158,7 +158,7 @@ public final class VeinminerMiningHook implements Listener {
         Player player = event.getPlayer();
         BlockKey target = BlockKey.at(player, event.getBlock().getLocation());
         pending.remove(target);
-        if (event.isCancelled() || !event.isDropItems()) return;
+        if (!mining.isBonusLootActive() || event.isCancelled() || !event.isDropItems()) return;
 
         Location source = (Location) sourceLocation.invoke(event);
         if (source.getWorld() != event.getBlock().getWorld()) return;

@@ -82,8 +82,13 @@ final class MiningHistoryCache {
     }
 
     void forget(UUID world, int chunkX, int chunkZ) {
+        if (areas.isEmpty()) return;
         areas.keySet().removeIf(a -> a.world().equals(world) && a.x() >> 4 == chunkX && a.z() >> 4 == chunkZ);
         queue.removeIf(a -> !areas.containsKey(a));
+    }
+
+    boolean available() {
+        return reader != null;
     }
 
     String provider() {
