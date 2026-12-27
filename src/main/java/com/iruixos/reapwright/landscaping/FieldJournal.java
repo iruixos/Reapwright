@@ -31,6 +31,8 @@ final class FieldJournal implements Listener {
     private final FieldRecords records;
     private final Supplier<LandscapeConfig> settings;
     private final NamespacedKey recipe, ownerKey, copyKey, schema;
+    // Only this listener writes recoveries. Rebuild the pending-owner index on each server start.
+    private final Set<String> recoveryOwners = new HashSet<>();
     private static final DateTimeFormatter DATE =
             DateTimeFormatter.ofPattern("dd MMM uuuu", Locale.getDefault()).withZone(ZoneId.systemDefault());
     FieldJournal(JavaPlugin plugin, LandStore db, Supplier<LandscapeConfig> settings) {
@@ -42,6 +44,10 @@ final class FieldJournal implements Listener {
         ownerKey = new NamespacedKey(plugin, "field_journal_owner");
         copyKey = new NamespacedKey(plugin, "field_journal_copy");
         schema = new NamespacedKey(plugin, "field_journal_version");
+        if (db != null && db.healthy()) {
+            recoveryOwners.addAll(db.rows(
+                    "SELECT DISTINCT owner FROM recoveries WHERE state IN ('pending','delivering')", r -> r.getString(1)));
+        }
     }
     boolean active() {
         var c = settings.get();
@@ -87,9 +93,9 @@ final class FieldJournal implements Listener {
                 || !(book.getItemMeta() instanceof BookMeta meta))
             return null;
         var p = meta.getPersistentDataContainer();
-        if (p.getOrDefault(schema, PersistentDataType.INTEGER, 0) != 1)
-            return null;
         try {
+            if (p.getOrDefault(schema, PersistentDataType.INTEGER, 0) != 1)
+                return null;
             String owner = p.get(ownerKey, PersistentDataType.STRING),
                    copy = p.get(copyKey, PersistentDataType.STRING);
             if (owner == null || copy == null)
@@ -100,7 +106,10 @@ final class FieldJournal implements Listener {
             return null;
         }
     }
-    ItemStack book(Identity id, boolean exact) {
+    private ItemStack sharedBook(Identity id) {
+        return book(id, false, active() ? records.read(id.owner) : null);
+    }
+    private ItemStack book(Identity id, boolean exact, FieldRecords.BookData data) {
         var out = ItemStack.of(Material.WRITTEN_BOOK);
         out.editMeta(BookMeta.class, meta -> {
             var p = meta.getPersistentDataContainer();
@@ -112,7 +121,7 @@ final class FieldJournal implements Listener {
             meta.displayName(DISPLAY_NAME);
             meta.setGeneration(BookMeta.Generation.TATTERED);
             meta.setMaxStackSize(1);
-            meta.pages(pages(id, exact));
+            meta.pages(pages(id, exact, data));
         });
         return out;
     }
@@ -124,11 +133,10 @@ final class FieldJournal implements Listener {
                 .clickEvent(ClickEvent.changePage(page))
                 .append(Component.newline());
     }
-    private List<Component> pages(Identity id, boolean exact) {
+    private List<Component> pages(Identity id, boolean exact, FieldRecords.BookData data) {
         var cfg = settings.get();
-        if (db == null || !db.healthy() || cfg == null || !cfg.journal || !cfg.enabled)
+        if (data == null)
             return List.of(heading(TITLE).append(Component.text(id.name)));
-        var data = records.read(id.owner);
         var pages = new ArrayList<Component>();
         pages.add(Component.empty());
         long events = data.finds().stream().mapToLong(FieldRecords.Finding::events).sum();
@@ -211,7 +219,7 @@ final class FieldJournal implements Listener {
             inv.setResult(null);
             return;
         }
-        inv.setResult(book(new Identity(player.getUniqueId(), UUID.randomUUID(), player.getName()), false));
+        inv.setResult(sharedBook(new Identity(player.getUniqueId(), UUID.randomUUID(), player.getName())));
     }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void craft(CraftItemEvent e) {
@@ -265,14 +273,18 @@ final class FieldJournal implements Listener {
         if (!active())
             return;
         var block = e.getClickedBlock();
-        var shared = book(id, false);
-        p.getInventory().setItem(e.getHand(), shared);
+        var hand = e.getHand();
+        if (hand == null || !e.getItem().equals(p.getInventory().getItem(hand))) return;
+        // Only the temporary owner view may contain exact coordinates. Read one profile for both views.
+        var data = records.read(id.owner);
+        var shared = book(id, false, data);
+        p.getInventory().setItem(hand, shared);
         // Let the native interaction decide between opening the block and reading the shared edition.
         if (block != null && !p.isSneaking())
             return;
         e.setUseItemInHand(Event.Result.DENY);
         p.openBook(id.owner.equals(p.getUniqueId()) && settings.get().privacy.equals("owner-only-exact")
-                        ? book(id, true)
+                        ? book(id, true, data)
                         : shared);
     }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -287,24 +299,25 @@ final class FieldJournal implements Listener {
             return;
         }
         if (active())
-            inv.setItem(0, book(id, false));
+            inv.setItem(0, sharedBook(id));
     }
     private List<Identity> contents(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return List.of();
         var found = new ArrayList<Identity>();
         collect(item, found, 0);
         return found;
     }
     private void collect(ItemStack item, List<Identity> found, int depth) {
-        if (item == null || !item.hasItemMeta() || depth > 16)
-            return;
-        var id = identity(item);
-        if (id != null) {
-            found.add(id);
+        if (item == null || depth > 16 || (depth > 0 && !item.hasItemMeta())) return;
+        if (item.getType() == Material.WRITTEN_BOOK) {
+            var id = identity(item);
+            if (id != null) found.add(id);
             return;
         }
-        if (item.getItemMeta() instanceof BundleMeta bundle)
+        var meta = item.getItemMeta();
+        if (meta instanceof BundleMeta bundle)
             for (var entry : bundle.getItems()) collect(entry, found, depth + 1);
-        if (item.getItemMeta() instanceof BlockStateMeta block && block.hasBlockState()
+        if (meta instanceof BlockStateMeta block && block.hasBlockState()
                 && block.getBlockState() instanceof Container container)
             for (var entry : container.getSnapshotInventory().getContents()) collect(entry, found, depth + 1);
     }
@@ -352,8 +365,9 @@ final class FieldJournal implements Listener {
                         id.copy, id.owner, id.name);
             return null;
         });
-        for (var id : ids) {
-            Player p = Bukkit.getPlayer(id.owner);
+        for (var owner : ids.stream().map(Identity::owner).distinct().toList()) {
+            recoveryOwners.add(owner.toString());
+            Player p = Bukkit.getPlayer(owner);
             if (p != null)
                 Bukkit.getScheduler().runTask(plugin, () -> recover(p));
         }
@@ -372,24 +386,31 @@ final class FieldJournal implements Listener {
     }
     @EventHandler
     public void respawn(PlayerRespawnEvent e) {
-        Bukkit.getScheduler().runTask(plugin, () -> recover(e.getPlayer()));
+        Player player = e.getPlayer();
+        if (awaitingRecovery(player)) Bukkit.getScheduler().runTask(plugin, () -> recover(player));
     }
     @EventHandler
     public void closed(InventoryCloseEvent e) {
-        if (e.getPlayer() instanceof Player p)
+        if (e.getPlayer() instanceof Player p && awaitingRecovery(p))
             Bukkit.getScheduler().runTask(plugin, () -> recover(p));
     }
+    private boolean awaitingRecovery(Player p) {
+        return !recoveryOwners.isEmpty() && recoveryOwners.contains(p.getUniqueId().toString());
+    }
     void recover(Player p) {
-        if (db == null || !db.healthy() || !p.isOnline() || p.isDead())
+        if (!awaitingRecovery(p) || db == null || !db.healthy() || !p.isOnline() || p.isDead())
             return;
         var entries = db.rows(
                 "SELECT copy,name,state FROM recoveries WHERE owner=? AND state IN ('pending','delivering')",
                 r -> List.of(r.getString(1), r.getString(2), r.getString(3)), p.getUniqueId());
-        if (entries.isEmpty())
+        if (entries.isEmpty()) {
+            recoveryOwners.remove(p.getUniqueId().toString());
             return;
+        }
         var held = new HashSet<UUID>();
         for (var stack : p.getInventory().getContents())
             for (var id : contents(stack)) held.add(id.copy);
+        boolean complete = true;
         for (var row : entries) {
             UUID copy = UUID.fromString(row.get(0));
             if (held.contains(copy)) {
@@ -398,15 +419,20 @@ final class FieldJournal implements Listener {
                 continue;
             }
             int slot = p.getInventory().firstEmpty();
-            if (slot < 0 || slot >= 36 || !row.get(2).equals("pending"))
+            if (slot < 0 || slot >= 36 || !row.get(2).equals("pending")) {
+                complete = false;
                 continue;
-            ItemStack item = book(new Identity(p.getUniqueId(), copy, row.get(1)), false);
-            if (db.update("UPDATE recoveries SET state='delivering' WHERE copy=? AND state='pending'", copy) != 1)
+            }
+            ItemStack item = sharedBook(new Identity(p.getUniqueId(), copy, row.get(1)));
+            if (db.update("UPDATE recoveries SET state='delivering' WHERE copy=? AND state='pending'", copy) != 1) {
+                complete = false;
                 continue;
+            }
             p.getInventory().setItem(slot, item);
             p.saveData();
             db.update("UPDATE recoveries SET state='returned' WHERE copy=?", copy);
             p.sendMessage("Your field journal was recovered from the void.");
         }
+        if (complete) recoveryOwners.remove(p.getUniqueId().toString());
     }
 }
