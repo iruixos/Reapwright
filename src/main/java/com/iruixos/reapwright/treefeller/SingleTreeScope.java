@@ -6,7 +6,6 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.configuration.file.FileConfiguration;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -38,8 +37,7 @@ final class SingleTreeScope {
     int maxRadius() { return radius; }
     int maxLogs() { return logBudget; }
 
-    boolean owns(Block block) {
-        int x = block.getX(), z = block.getZ();
+    boolean owns(int x, int z) {
         if (Math.abs(x - selected.x) > radius || Math.abs(z - selected.z) > radius) return false;
         int home = distance4(x, z, selected, doubleTrunk);
         for (Root other : neighbours) {
@@ -63,7 +61,9 @@ final class SingleTreeScope {
     }
 
     static SingleTreeScope discover(Block clicked, FileConfiguration config) {
-        String type = clicked.getType().name();
+        var world = clicked.getWorld();
+        Material logType = clicked.getType();
+        String type = logType.name();
         boolean canHaveGiantTrunk = Set.of("DARK_OAK_LOG", "PALE_OAK_LOG",
                 "JUNGLE_LOG", "SPRUCE_LOG").contains(type);
         boolean requiresGiantTrunk = type.equals("DARK_OAK_LOG") || type.equals("PALE_OAK_LOG");
@@ -79,21 +79,22 @@ final class SingleTreeScope {
                 "tree-feller.detection.single-tree.max-logs", defaultLogs)));
         if (!canHaveGiantTrunk) return discoverLegacy(clicked, radius, maxLogs, false);
 
-        int top = Math.min(clicked.getWorld().getMaxHeight() - 4, clicked.getY() + 12);
-        int bottom = Math.max(clicked.getWorld().getMinHeight() + 1, clicked.getY() - 96);
+        int top = Math.min(world.getMaxHeight() - 4, clicked.getY() + 12);
+        int bottom = Math.max(world.getMinHeight() + 1, clicked.getY() - 96);
         // Find genuine vertical columns separately. Do not require all four
         // bases to be level: vanilla trees can be generated on sloped terrain.
         java.util.Map<Long, Integer> columns = new java.util.HashMap<>();
         for (int x = clicked.getX() - radius; x <= clicked.getX() + radius; x++)
             for (int z = clicked.getZ() - radius; z <= clicked.getZ() + radius; z++) {
-                if (!clicked.getWorld().isChunkLoaded(x >> 4, z >> 4)) continue;
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
                 for (int y = bottom; y <= top; y++) {
-                    Block b = clicked.getWorld().getBlockAt(x, y, z);
-                    if (b.getType() != clicked.getType() || !grounded(b)) continue;
+                    if (world.getType(x, y, z) != logType) continue;
+                    Block b = world.getBlockAt(x, y, z);
+                    if (!grounded(b)) continue;
                     // Two blocks above the base must be logs. This excludes
                     // most downward side branches and stranded single logs.
-                    if (b.getRelative(0, 1, 0).getType() != clicked.getType()
-                            || b.getRelative(0, 2, 0).getType() != clicked.getType()) continue;
+                    if (b.getRelative(0, 1, 0).getType() != logType
+                            || b.getRelative(0, 2, 0).getType() != logType) continue;
                     columns.put(pack(x, z), y);
                     break;
                 }
@@ -163,36 +164,37 @@ final class SingleTreeScope {
     private static SingleTreeScope discoverLegacy(Block clicked, int radius, int maxLogs,
                                                     boolean twoByTwoSpecies) {
         List<Root> roots = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        int yTop = Math.min(clicked.getWorld().getMaxHeight() - 3, clicked.getY() + 3);
-        int yBottom = Math.max(clicked.getWorld().getMinHeight() + 1, clicked.getY() - 80);
+        var world = clicked.getWorld();
+        Material logType = clicked.getType();
+        int yTop = Math.min(world.getMaxHeight() - 3, clicked.getY() + 3);
+        int yBottom = Math.max(world.getMinHeight() + 1, clicked.getY() - 80);
         for (int x = clicked.getX() - radius; x <= clicked.getX() + radius; x++)
             for (int z = clicked.getZ() - radius; z <= clicked.getZ() + radius; z++) {
-                if (!clicked.getWorld().isChunkLoaded(x >> 4, z >> 4)) continue;
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
                 for (int y = yTop; y >= yBottom; y--) {
-                    Block b = clicked.getWorld().getBlockAt(x, y, z);
-                    if (b.getType() != clicked.getType()) continue;
+                    if (world.getType(x, y, z) != logType) continue;
+                    Block b = world.getBlockAt(x, y, z);
                     if (!twoByTwoSpecies) {
                         if (!grounded(b)) continue;
-                        if ((b.getRelative(BlockFace.UP).getType() != b.getType()
-                                || b.getRelative(0, 2, 0).getType() != b.getType())
+                        if ((b.getRelative(BlockFace.UP).getType() != logType
+                                || b.getRelative(0, 2, 0).getType() != logType)
                                 && !OffsetTrunkSupport.isOffsetRoot(b)) continue;
-                        if (seen.add(x + ":" + z)) roots.add(new Root(x, z, y));
+                        roots.add(new Root(x, z, y));
                         break;
                     }
-                    if (!clicked.getWorld().isChunkLoaded((x + 1) >> 4, z >> 4)
-                            || !clicked.getWorld().isChunkLoaded(x >> 4, (z + 1) >> 4)
-                            || !clicked.getWorld().isChunkLoaded((x + 1) >> 4, (z + 1) >> 4)) continue;
+                    if (!world.isChunkLoaded((x + 1) >> 4, z >> 4)
+                            || !world.isChunkLoaded(x >> 4, (z + 1) >> 4)
+                            || !world.isChunkLoaded((x + 1) >> 4, (z + 1) >> 4)) continue;
                     Block east = b.getRelative(BlockFace.EAST), south = b.getRelative(BlockFace.SOUTH);
                     Block diagonal = b.getRelative(1, 0, 1);
-                    if (east.getType() != b.getType() || south.getType() != b.getType()
-                            || diagonal.getType() != b.getType()) continue;
+                    if (east.getType() != logType || south.getType() != logType
+                            || diagonal.getType() != logType) continue;
                     if (!grounded(b) || !grounded(east) || !grounded(south) || !grounded(diagonal)) continue;
-                    if (b.getRelative(BlockFace.UP).getType() != b.getType()
-                            || east.getRelative(BlockFace.UP).getType() != b.getType()
-                            || south.getRelative(BlockFace.UP).getType() != b.getType()
-                            || diagonal.getRelative(BlockFace.UP).getType() != b.getType()) continue;
-                    if (seen.add(x + ":" + z)) roots.add(new Root(x, z, y));
+                    if (b.getRelative(BlockFace.UP).getType() != logType
+                            || east.getRelative(BlockFace.UP).getType() != logType
+                            || south.getRelative(BlockFace.UP).getType() != logType
+                            || diagonal.getRelative(BlockFace.UP).getType() != logType) continue;
+                    roots.add(new Root(x, z, y));
                     break;
                 }
             }

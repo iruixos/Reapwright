@@ -21,6 +21,8 @@ public class ExoticTreePlannerTest {
             when(world.getMinHeight()).thenReturn(-16);
             when(world.getMaxHeight()).thenReturn(32);
             when(world.isChunkLoaded(anyInt(), anyInt())).thenReturn(true);
+            when(world.getType(anyInt(),anyInt(),anyInt())).thenAnswer(args ->
+                    materials.getOrDefault(new Pos(args.getArgument(0),args.getArgument(1),args.getArgument(2)), Material.AIR));
             when(world.getBlockAt(anyInt(),anyInt(),anyInt())).thenAnswer(args ->
                     block(args.getArgument(0), args.getArgument(1), args.getArgument(2)));
         }

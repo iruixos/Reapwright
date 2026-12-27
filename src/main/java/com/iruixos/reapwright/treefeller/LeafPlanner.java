@@ -41,6 +41,7 @@ public final class LeafPlanner {
         Map.entry("RED_MUSHROOM", "RED_MUSHROOM_BLOCK"),
         Map.entry("BROWN_MUSHROOM", "BROWN_MUSHROOM_BLOCK")
     );
+    private static final Set<String> POPLAR = Set.of("RED_POPLAR_LEAVES", "ORANGE_POPLAR_LEAVES", "YELLOW_POPLAR_LEAVES");
     private static final BlockFace[] SIDES = {
         BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH,
         BlockFace.EAST, BlockFace.WEST
@@ -73,7 +74,7 @@ public final class LeafPlanner {
      * intentionally local: two touching canopies must not merge merely because
      * the leaf blocks connect.
      */
-    private static boolean ownedByTree(Block leaf, Set<Block> logs, int reach) {
+    static boolean ownedByTree(Block leaf, Set<Block> logs, int reach) {
         int ours = Integer.MAX_VALUE;
         int oursSquared = Integer.MAX_VALUE;
         for (Block log : logs) {
@@ -82,32 +83,32 @@ public final class LeafPlanner {
             else if (d == ours) oursSquared = Math.min(oursSquared, squaredDistance(leaf, log));
         }
         if (ours > reach) return false;
-        int foreign = Integer.MAX_VALUE;
-        int foreignSquared = Integer.MAX_VALUE;
-        // Only candidates as near as our own nearest log can defeat ownership.
+        // An unloaded chunk makes ownership uncertain even when the missing cells are on a tie.
+        var world = leaf.getWorld();
+        int x = leaf.getX(), y = leaf.getY(), z = leaf.getZ();
+        for (int cx = (x - ours) >> 4; cx <= (x + ours) >> 4; cx++) {
+            for (int cz = (z - ours) >> 4; cz <= (z + ours) >> 4; cz++) {
+                if (!world.isChunkLoaded(cx, cz)) return false;
+            }
+        }
+
+        // A closer support wins outright. On the outer shell a near leaf can win a tie
+        // only when its own log is strictly closer by squared Euclidean distance.
+        int minY = Math.max(-ours, world.getMinHeight() - y);
+        int maxY = Math.min(ours, world.getMaxHeight() - 1 - y);
         for (int dx = -ours; dx <= ours; dx++) {
-            for (int dy = -ours; dy <= ours; dy++) {
+            for (int dy = minY; dy <= maxY; dy++) {
                 for (int dz = -ours; dz <= ours; dz++) {
-                    Block neighbour = leaf.getRelative(dx, dy, dz);
-                    if (!loaded(neighbour)) return false;
-                    if (logs.contains(neighbour)) continue;
-                    String name = neighbour.getType().name();
+                    if (ours <= 3 && Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz)) == ours
+                            && dx * dx + dy * dy + dz * dz > oursSquared) continue;
+                    String name = world.getType(x + dx, y + dy, z + dz).name();
                     if (!(name.endsWith("_LOG") || name.endsWith("_WOOD")
                             || name.endsWith("_STEM") || name.endsWith("_HYPHAE"))) continue;
-                    int d = Math.max(Math.max(Math.abs(dx), Math.abs(dy)), Math.abs(dz));
-                    int square = dx * dx + dy * dy + dz * dz;
-                    if (d < foreign || (d == foreign && square < foreignSquared)) {
-                        foreign = d;
-                        foreignSquared = square;
-                    }
+                    if (!logs.contains(world.getBlockAt(x + dx, y + dy, z + dz))) return false;
                 }
             }
         }
-        if (foreign > ours) return true;
-        if (foreign < ours) return false;
-        // When Chebyshev distance ties, prefer the physically closer log for
-        // leaves near the original tree. Preserve more distant ambiguous ties.
-        return ours <= 3 && oursSquared < foreignSquared;
+        return true;
     }
 
     private static int squaredDistance(Block a, Block b) {
@@ -182,8 +183,7 @@ public final class LeafPlanner {
                     Block neighbor = log.getRelative(dx,dy,dz);
                     if (!loaded(neighbor)) return new Selection(Set.of(), "UNLOADED_FOLIAGE_CHUNK");
                     String name = neighbor.getType().name();
-                    if (Set.of("RED_POPLAR_LEAVES", "ORANGE_POPLAR_LEAVES",
-                            "YELLOW_POPLAR_LEAVES").contains(name))
+                    if (POPLAR.contains(name))
                         counts.merge(name, 1, Integer::sum);
                 }
             if (!counts.isEmpty()) {
@@ -209,6 +209,9 @@ public final class LeafPlanner {
         int detectReach = Math.max(breakReach, Math.min(7, config.getInt(
                 "tree-feller.experimental-harvesting.leaves.detect-log-distance", 6)));
         int reach = tree.result().species().equals("AZALEA") ? detectReach : breakReach;
+        boolean diagonalCanopy = config.getBoolean(
+                "tree-feller.experimental-harvesting.leaves.diagonal-canopy-connections", true)
+                && Set.of("OAK", "AZALEA", "CHERRY").contains(tree.result().species());
         Set<Block> selected = new LinkedHashSet<>();
         Set<Block> visited = new HashSet<>();
         ArrayDeque<Block> queue = new ArrayDeque<>();
@@ -217,14 +220,12 @@ public final class LeafPlanner {
             for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
                 Block candidate = log.getRelative(dx, dy, dz);
                 if (!loaded(candidate)) return new Selection(Set.of(), "UNLOADED_FOLIAGE_CHUNK");
-                if (isNaturalLeaf(candidate, material)) queue.add(candidate);
+                if (visited.add(candidate) && isNaturalLeaf(candidate, material)) queue.add(candidate);
             }
         }
         while (!queue.isEmpty()) {
             Block leaf = queue.removeFirst();
-            if (!visited.add(leaf)) continue;
-            if (!loaded(leaf)) return new Selection(Set.of(), "UNLOADED_FOLIAGE_CHUNK");
-            if (!isNaturalLeaf(leaf, material) || !ownedByTree(leaf, logs, reach)) continue;
+            if (!ownedByTree(leaf, logs, reach)) continue;
             if (selected.size() >= limit) return new Selection(Set.of(), "FOLIAGE_LIMIT_EXCEEDED");
             selected.add(leaf);
             // Large vanilla Oak and Azalea crowns can contain leaf clusters that
@@ -232,9 +233,6 @@ public final class LeafPlanner {
             // harvest range: ownedByTree() still requires nearby *selected* logs
             // and rejects competing log support. Other species retain face-only
             // foliage traversal until their generation profiles are validated.
-            boolean diagonalCanopy = config.getBoolean(
-                    "tree-feller.experimental-harvesting.leaves.diagonal-canopy-connections", true)
-                    && Set.of("OAK", "AZALEA", "CHERRY").contains(tree.result().species());
             if (diagonalCanopy) {
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dy = -1; dy <= 1; dy++)
@@ -242,24 +240,14 @@ public final class LeafPlanner {
                             if (dx == 0 && dy == 0 && dz == 0) continue;
                             Block next = leaf.getRelative(dx, dy, dz);
                             if (!loaded(next)) return new Selection(Set.of(), "UNLOADED_FOLIAGE_CHUNK");
-                            if (!visited.contains(next) && isNaturalLeaf(next, material)) queue.add(next);
+                            if (visited.add(next) && isNaturalLeaf(next, material)) queue.add(next);
                         }
             } else {
                 for (BlockFace face : SIDES) {
                     Block next = leaf.getRelative(face);
                     if (!loaded(next)) return new Selection(Set.of(), "UNLOADED_FOLIAGE_CHUNK");
-                    if (!visited.contains(next) && isNaturalLeaf(next, material)) queue.add(next);
+                    if (visited.add(next) && isNaturalLeaf(next, material)) queue.add(next);
                 }
-            }
-        }
-        // Huge mushroom caps are not leaf blocks: reject cap selection that is
-        // adjacent to a second independent mushroom stem.
-        if (material == Material.RED_MUSHROOM_BLOCK || material == Material.BROWN_MUSHROOM_BLOCK) {
-            for (Block cap : selected) for (int dx=-1; dx<=1; dx++) for (int dz=-1; dz<=1; dz++) {
-                Block nearby = cap.getRelative(dx, -1, dz);
-                if (!loaded(nearby)) return new Selection(Set.of(), "UNLOADED_MUSHROOM_CHUNK");
-                if (nearby.getType() == Material.MUSHROOM_STEM && !logs.contains(nearby))
-                    return new Selection(Set.of(), "AMBIGUOUS_MUSHROOM_CAP");
             }
         }
         return new Selection(selected, null);

@@ -16,7 +16,7 @@ public final class TreeInspector {
                          int nearbyChunksMissing, int suspiciousBlocks) { }
     /** The exact same log set is used by inspection and destructive harvesting. */
     public record Plan(Result result, Set<Block> logs, List<Block> trunkFootprint, Set<Block> mushroomCaps) {
-        public Plan { 
+        public Plan {
             logs = Collections.unmodifiableSet(new LinkedHashSet<>(logs));
             trunkFootprint = List.copyOf(trunkFootprint);
             mushroomCaps = Collections.unmodifiableSet(new LinkedHashSet<>(mushroomCaps));
@@ -56,7 +56,7 @@ public final class TreeInspector {
      * The shape is required to have four columns reaching the common lower trunk region.
      */
     private record TrunkBase(int x, int z, int y) { }
-    private List<TrunkBase> trunkBases(Set<Block> logs, Material type) {
+    private List<TrunkBase> trunkBases(Set<Block> logs) {
         if (logs.isEmpty()) return List.of();
         Map<Long, List<Block>> columns = new HashMap<>();
         for (Block b : logs) {
@@ -95,20 +95,22 @@ public final class TreeInspector {
         return bases;
     }
 
-    // Scoped ownership is chosen once, before traversing logs. A connected branch
-    // is evidence of adjacency, NOT automatic permission to fell its owner.
-    private SingleTreeScope activeScope;
-    private boolean outsideOtherTree(Block b) {
-        return activeScope != null && !activeScope.owns(b);
+    /** Ownership and limits live only for one inspection, including any recovered branches. */
+    private record Bounds(SingleTreeScope scope, int x, int y, int z, int radius, int verticalLimit) {
+        boolean outsideOtherTree(Block block) {
+            return !scope.owns(block.getX(), block.getZ());
+        }
+
+        boolean contains(Block block) {
+            return contains(block.getX(), block.getY(), block.getZ());
+        }
+
+        boolean contains(int bx, int by, int bz) {
+            return Math.abs(x - bx) <= radius && Math.abs(y - by) <= verticalLimit
+                    && Math.abs(z - bz) <= radius && scope.owns(bx, bz);
+        }
     }
 
-    private boolean inBounds(Block origin, Block b, int radius) {
-        // Natural trunks can extend far below a clicked upper branch. Keep a
-        // separate finite vertical envelope instead of tying height to canopy width.
-        int verticalLimit = origin.getType() == Material.JUNGLE_LOG ? 128 : 96;
-        return Math.abs(origin.getX()-b.getX()) <= radius && Math.abs(origin.getY()-b.getY()) <= verticalLimit
-            && Math.abs(origin.getZ()-b.getZ()) <= radius && !outsideOtherTree(b);
-    }
     private boolean loaded(Block b) { return b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4); }
     private static final Set<String> CONSTRUCTION = Set.of("CHEST", "TRAPPED_CHEST", "BARREL", "HOPPER", "FURNACE", "BLAST_FURNACE",
                 "SMOKER", "LECTERN", "CRAFTING_TABLE", "LANTERN", "SOUL_LANTERN", "ITEM_FRAME",
@@ -263,7 +265,11 @@ public final class TreeInspector {
 
     public Result inspect(Block start, FileConfiguration config) { return plan(start, config).result(); }
 
-    public Plan plan(Block start, FileConfiguration config) { return plan(start, config, false); }
+    /** Retained for callers of the old connected-forest option. Each plan owns a single tree. */
+    @Deprecated
+    public Plan plan(Block start, FileConfiguration config, boolean ignored) {
+        return plan(start, config);
+    }
 
     /**
      * Finish face-connected log discovery after optional branch/canopy recovery.
@@ -279,20 +285,20 @@ public final class TreeInspector {
      */
     private record Completion(boolean overflow, int unloaded, int added) { }
 
-    private Completion completeFaceComponent(Block start, Set<Block> logs, int radius, int maxLogs) {
+    private Completion completeFaceComponent(Material trunk, Set<Block> logs, Bounds bounds, int maxLogs) {
         ArrayDeque<Block> frontier = new ArrayDeque<>(logs);
         int added = 0, unloaded = 0;
         while (!frontier.isEmpty()) {
             Block current = frontier.removeFirst();
             for (BlockFace face : FACES) {
                 Block next = current.getRelative(face);
-                if (!inBounds(start, next, radius)) {
-                    if (!outsideOtherTree(next) && loaded(next) && next.getType() == start.getType())
+                if (!bounds.contains(next)) {
+                    if (!bounds.outsideOtherTree(next) && loaded(next) && next.getType() == trunk)
                         return new Completion(true, unloaded, added);
                     continue;
                 }
                 if (!loaded(next)) { unloaded++; continue; }
-                if (next.getType() != start.getType() || logs.contains(next)) continue;
+                if (next.getType() != trunk || logs.contains(next)) continue;
                 if (logs.size() >= maxLogs) return new Completion(true, unloaded, added);
                 logs.add(next);
                 frontier.add(next);
@@ -302,37 +308,50 @@ public final class TreeInspector {
         return new Completion(false, unloaded, added);
     }
 
-    /** Allow multiple grounded trunks of the same vanilla log material to share one bounded plan. */
-    public Plan plan(Block start, FileConfiguration config, boolean connectedTrees) {
-        if (start.getType()==Material.MUSHROOM_STEM) return mushroomCluster(start,config);
-        // Each axe action selects ONE rooted tree. This intentionally supersedes
-        // the former connected-forest option for vanilla log trees. Mushroom
-        // clusters have a separate bounded detector.
-        connectedTrees = false;
-        activeScope = SingleTreeScope.discover(start, config);
-        List<Profile> candidates = PROFILES.stream().filter(p -> p.log.equals(start.getType().name())).toList();
+    /** Adjacent trunks have overlapping search boxes. Read each in-bounds cell at most once. */
+    private List<Block> canopyCandidates(org.bukkit.World world, Set<Block> logs, Material trunk,
+                                         Bounds bounds, int floor, int search) {
+        int side = 2 * bounds.radius() + 1;
+        BitSet checked = new BitSet();
+        List<Block> candidates = new ArrayList<>();
+        for (Block log : logs) {
+            if (log.getY() < floor) continue;
+            for (int dx = -search; dx <= search; dx++) for (int dy = -3; dy <= 3; dy++)
+                for (int dz = -search; dz <= search; dz++) {
+                    int x = log.getX() + dx, y = log.getY() + dy, z = log.getZ() + dz;
+                    if (y < floor || y >= world.getMaxHeight() || !bounds.contains(x, y, z)) continue;
+                    int index = ((y - floor) * side + z - bounds.z() + bounds.radius()) * side
+                            + x - bounds.x() + bounds.radius();
+                    if (checked.get(index)) continue;
+                    checked.set(index);
+                    if (!world.isChunkLoaded(x >> 4, z >> 4) || world.getType(x, y, z) != trunk) continue;
+                    Block candidate = world.getBlockAt(x, y, z);
+                    if (!logs.contains(candidate)) candidates.add(candidate);
+                }
+        }
+        return candidates;
+    }
+
+    public Plan plan(Block start, FileConfiguration config) {
+        if (!loaded(start)) return rejected("UNKNOWN",0,0,false,"UNLOADED_CHUNK",0,0,0,0,1,0);
+        Material trunk = start.getType();
+        if (trunk == Material.MUSHROOM_STEM) return mushroomCluster(start, config);
+        List<Profile> candidates = PROFILES.stream().filter(p -> p.log.equals(trunk.name())).toList();
         if (candidates.isEmpty()) return rejected("UNKNOWN",0,0,false,"UNSUPPORTED_TRUNK",0,0,0,0,0,0);
-        int maxLogs = start.getType() == Material.JUNGLE_LOG
+        SingleTreeScope scope = SingleTreeScope.discover(start, config);
+        int maxLogs = trunk == Material.JUNGLE_LOG
                 ? Math.max(16, Math.min(1024, config.getInt("tree-feller.detection.giant-jungle.max-logs", 768)))
                 : Math.max(16,Math.min(512,config.getInt("tree-feller.detection.max-logs",256)));
-        int maxFoliage = start.getType() == Material.JUNGLE_LOG
+        int maxFoliage = trunk == Material.JUNGLE_LOG
                 ? Math.max(32, Math.min(3072, config.getInt("tree-feller.detection.giant-jungle.max-foliage", 2048)))
                 : Math.max(32,Math.min(2048,config.getInt("tree-feller.detection.max-foliage",768)));
-        int radius = start.getType() == Material.JUNGLE_LOG
+        int radius = trunk == Material.JUNGLE_LOG
                 ? Math.max(4, Math.min(24, config.getInt("tree-feller.detection.giant-jungle.max-horizontal-radius", 20)))
                 : Math.max(4,Math.min(20,config.getInt("tree-feller.detection.max-radius",12)));
-        if (connectedTrees) {
-            maxLogs = Math.max(maxLogs, Math.max(32, Math.min(1024, config.getInt(
-                    "tree-feller.detection.connected-structures.max-logs", 768))));
-            radius = Math.max(radius, Math.max(6, Math.min(32, config.getInt(
-                    "tree-feller.detection.connected-structures.max-horizontal-radius", 24))));
-            maxFoliage = Math.max(maxFoliage, Math.max(32, Math.min(3072, config.getInt(
-                    "tree-feller.detection.connected-structures.max-foliage", 2048))));
-        }
-        if (activeScope != null) {
-            radius = Math.min(radius, activeScope.maxRadius());
-            maxLogs = Math.min(maxLogs, activeScope.maxLogs());
-        }
+        radius = Math.min(radius, scope.maxRadius());
+        maxLogs = Math.min(maxLogs, scope.maxLogs());
+        Bounds bounds = new Bounds(scope, start.getX(), start.getY(), start.getZ(), radius,
+                trunk == Material.JUNGLE_LOG ? 128 : 96);
         Set<Block> logs = new LinkedHashSet<>();
         ArrayDeque<Block> queue = new ArrayDeque<>();
         logs.add(start); queue.add(start);
@@ -342,12 +361,12 @@ public final class TreeInspector {
             Block b=queue.removeFirst();
             for (BlockFace face:FACES) {
                 Block next=b.getRelative(face);
-                if (!inBounds(start,next,radius)) {
-                    if (!outsideOtherTree(next) && loaded(next) && next.getType()==start.getType()) overflow=true;
+                if (!bounds.contains(next)) {
+                    if (!bounds.outsideOtherTree(next) && loaded(next) && next.getType()==trunk) overflow=true;
                     continue;
                 }
                 if (!loaded(next)) { unloaded++; continue; }
-                if (next.getType()!=start.getType() || logs.contains(next)) continue;
+                if (next.getType()!=trunk || logs.contains(next)) continue;
                 if (logs.size()>=maxLogs) { overflow=true; continue; }
                 logs.add(next); queue.add(next);
             }
@@ -359,7 +378,7 @@ public final class TreeInspector {
         // log run, and physically touch this log component. Proximity alone is
         // insufficient: neighbouring trees are not adopted simply for being close.
         if (!overflow && unloaded == 0 && Set.of(Material.DARK_OAK_LOG,
-                Material.PALE_OAK_LOG, Material.JUNGLE_LOG, Material.SPRUCE_LOG).contains(start.getType())) {
+                Material.PALE_OAK_LOG, Material.JUNGLE_LOG, Material.SPRUCE_LOG).contains(trunk)) {
             int floor = logs.stream().mapToInt(Block::getY).min().orElse(start.getY());
             Set<Long> nearby = new LinkedHashSet<>();
             for (Block log : logs) {
@@ -378,25 +397,25 @@ public final class TreeInspector {
                     for (int y=Math.min(start.getWorld().getMaxHeight()-4, floor+4);
                             y>=Math.max(start.getWorld().getMinHeight()+1, floor-80);y--) {
                         Block b=start.getWorld().getBlockAt(x,y,z);
-                        if (!inBounds(start,b,radius)) continue;
+                        if (!bounds.contains(b)) continue;
                         if (!loaded(b)) { unloaded++; break; }
                         Block below = b.getRelative(BlockFace.DOWN);
                         Block above = b.getRelative(BlockFace.UP);
                         Block above2 = b.getRelative(0, 2, 0);
                         if (!loaded(below) || !loaded(above) || !loaded(above2)) { unloaded++; continue; }
-                        if (b.getType()!=start.getType() || !below.getType().isSolid()
-                                || below.getType()==start.getType()) continue;
-                        if (above.getType()!=start.getType() || above2.getType()!=start.getType()) continue;
+                        if (b.getType()!=trunk || !below.getType().isSolid()
+                                || below.getType()==trunk) continue;
+                        if (above.getType()!=trunk || above2.getType()!=trunk) continue;
                         base=b; break;
                     }
                     if (base==null || logs.contains(base)) continue;
                     // A vertical stem is included only when it ACTUALLY connects to
                     // the currently planned cluster; do not claim nearby trunks.
                     boolean touches=false;
-                    for (int dy=0;dy<96 && inBounds(start,base.getRelative(0,dy,0),radius);dy++) {
+                    for (int dy=0;dy<96 && bounds.contains(base.getRelative(0,dy,0));dy++) {
                         Block b=base.getRelative(0,dy,0);
                         if (!loaded(b)) { unloaded++; break; }
-                        if (b.getType()!=start.getType()) break;
+                        if (b.getType()!=trunk) break;
                         for (BlockFace face:FACES) if (logs.contains(b.getRelative(face))) { touches=true; break; }
                         if (touches) break;
                     }
@@ -405,22 +424,22 @@ public final class TreeInspector {
                     recovery.add(base);
                     while (!recovery.isEmpty() && !overflow) {
                         Block b=recovery.removeFirst();
-                        if (!inBounds(start,b,radius)) {
-                            if (!outsideOtherTree(b) && loaded(b) && b.getType()==start.getType()) overflow=true;
+                        if (!bounds.contains(b)) {
+                            if (!bounds.outsideOtherTree(b) && loaded(b) && b.getType()==trunk) overflow=true;
                             continue;
                         }
                         if (!loaded(b)) { unloaded++; continue; }
-                        if (b.getType()!=start.getType() || logs.contains(b)) continue;
+                        if (b.getType()!=trunk || logs.contains(b)) continue;
                         if (logs.size()>=maxLogs) { overflow=true; break; }
                         logs.add(b); changed=true;
                         for (BlockFace face:FACES) {
                             Block next=b.getRelative(face);
-                            if (!inBounds(start,next,radius)) {
-                                if (!outsideOtherTree(next) && loaded(next) && next.getType()==start.getType()) overflow=true;
+                            if (!bounds.contains(next)) {
+                                if (!bounds.outsideOtherTree(next) && loaded(next) && next.getType()==trunk) overflow=true;
                                 continue;
                             }
                             if (!loaded(next)) { unloaded++; continue; }
-                            if (next.getType()==start.getType() && !logs.contains(next)) recovery.add(next);
+                            if (next.getType()==trunk && !logs.contains(next)) recovery.add(next);
                         }
                     }
                 }
@@ -430,7 +449,7 @@ public final class TreeInspector {
         // Recover verified Acacia staircases and Azalea bends from either
         // side of the offset before counting trunk logs.
         if (OffsetTrunkSupport.eligible(start) && !overflow && unloaded == 0) {
-            int offsetPasses = start.getType() == Material.ACACIA_LOG
+            int offsetPasses = trunk == Material.ACACIA_LOG
                     ? OffsetTrunkSupport.MAX_ACACIA_RISE : 3;
             for (int pass = 0; pass < offsetPasses && !overflow; pass++) {
                 List<Block> bridges = new ArrayList<>();
@@ -439,8 +458,8 @@ public final class TreeInspector {
                         if (Math.abs(dx) + Math.abs(dz) != 1) continue;
                         for (int dy : new int[]{-1, 1}) {
                             Block candidate = current.getRelative(dx, dy, dz);
-                            if (!inBounds(start, candidate, radius) || !loaded(candidate)
-                                    || logs.contains(candidate) || candidate.getType() != start.getType()) continue;
+                            if (!bounds.contains(candidate) || !loaded(candidate)
+                                    || logs.contains(candidate) || candidate.getType() != trunk) continue;
                             Block lower = dy > 0 ? current : candidate;
                             Block upper = dy > 0 ? candidate : current;
                             if (OffsetTrunkSupport.isBend(lower, upper)) bridges.add(candidate);
@@ -455,7 +474,7 @@ public final class TreeInspector {
                     logs.add(bridge);
                     // Bring in the complete ordinary face-connected column,
                     // still bounded by the existing selected-tree ownership.
-                    Completion completed = completeFaceComponent(start, logs, radius, maxLogs);
+                    Completion completed = completeFaceComponent(trunk, logs, bounds, maxLogs);
                     overflow |= completed.overflow();
                     unloaded += completed.unloaded();
                     diagonal++;
@@ -470,24 +489,24 @@ public final class TreeInspector {
         // foliage immediately around the target. Each accepted seed brings in its
         // face-connected branch. This is deliberately NOT an unlimited 26-way flood fill.
         // Reject scans with missing chunks or capacity/boundary violations.
-        if (Set.of("OAK_LOG","ACACIA_LOG","CHERRY_LOG","DARK_OAK_LOG","PALE_OAK_LOG","JUNGLE_LOG").contains(start.getType().name()) && !overflow) {
-            String leafName = start.getType().name().replace("_LOG", "_LEAVES");
+        if (Set.of("OAK_LOG","ACACIA_LOG","CHERRY_LOG","DARK_OAK_LOG","PALE_OAK_LOG","JUNGLE_LOG").contains(trunk.name()) && !overflow) {
+            String leafName = trunk.name().replace("_LOG", "_LEAVES");
             int lowest = logs.stream().mapToInt(Block::getY).min().orElse(start.getY());
             // Multiple passes allow offset branches that start beyond the first branch.
             for (int pass=0; pass<5 && !overflow; pass++) {
-                List<Block> seeds=new ArrayList<>();
-                for (Block b:new ArrayList<>(logs)) {
+                Set<Block> seeds = new LinkedHashSet<>();
+                for (Block b : logs) {
                     for (int dx=-1;dx<=1;dx++) for (int dy=-1;dy<=1;dy++) for (int dz=-1;dz<=1;dz++) {
                         if (Math.abs(dx)+Math.abs(dy)+Math.abs(dz)<2) continue;
                         Block n=b.getRelative(dx,dy,dz);
-                        if (!inBounds(start,n,radius)) continue;
+                        if (!bounds.contains(n)) continue;
                         if (!loaded(n)) { unloaded++; continue; }
-                        if (logs.contains(n) || seeds.contains(n) || n.getType()!=start.getType()) continue;
+                        if (logs.contains(n) || seeds.contains(n) || n.getType()!=trunk) continue;
                         if (n.getY()<lowest+2) continue; // never jump between separate trunk bases
                         int leafSupport=0;
                         for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) for (int z=-1;z<=1;z++) {
                             Block around=n.getRelative(x,y,z);
-                            if (!inBounds(start,around,radius)) continue;
+                            if (!bounds.contains(around)) continue;
                             if (!loaded(around)) { unloaded++; continue; }
                             if (around.getType().name().equals(leafName)
                                 && (!(around.getBlockData() instanceof Leaves leaf) || !leaf.isPersistent())) leafSupport++;
@@ -502,20 +521,20 @@ public final class TreeInspector {
                     ArrayDeque<Block> branch=new ArrayDeque<>(); branch.add(seed);
                     while(!branch.isEmpty()) {
                         Block b=branch.removeFirst();
-                        if (!inBounds(start,b,radius)) { if (!outsideOtherTree(b)) overflow=true; continue; }
+                        if (!bounds.contains(b)) { if (!bounds.outsideOtherTree(b)) overflow=true; continue; }
                         if (!loaded(b)) { unloaded++; continue; }
-                        if (b.getType()!=start.getType() || logs.contains(b)) continue;
+                        if (b.getType()!=trunk || logs.contains(b)) continue;
                         if (b.getY()<lowest+2) { overflow=true; continue; }
                         if (logs.size()>=maxLogs) { overflow=true; break; }
                         logs.add(b); added++;
                         for (BlockFace face:FACES) {
                             Block next=b.getRelative(face);
-                            if (!inBounds(start,next,radius)) {
-                                if (!outsideOtherTree(next) && loaded(next) && next.getType()==start.getType()) overflow=true;
+                            if (!bounds.contains(next)) {
+                                if (!bounds.outsideOtherTree(next) && loaded(next) && next.getType()==trunk) overflow=true;
                                 continue;
                             }
                             if (!loaded(next)) { unloaded++; continue; }
-                            if (next.getType()==start.getType() && !logs.contains(next)) branch.add(next);
+                            if (next.getType()==trunk && !logs.contains(next)) branch.add(next);
                         }
                     }
                 }
@@ -525,7 +544,7 @@ public final class TreeInspector {
         // Diagonal seeds may connect into entire lower columns. Close their
         // face-connected components before assigning a species or canopy.
         if (!overflow && unloaded == 0) {
-            Completion completion = completeFaceComponent(start, logs, radius, maxLogs);
+            Completion completion = completeFaceComponent(trunk, logs, bounds, maxLogs);
             overflow = completion.overflow();
             unloaded += completion.unloaded();
         }
@@ -535,7 +554,7 @@ public final class TreeInspector {
             for (Block log:logs) for (int x=-2;x<=2;x++) for (int y=-2;y<=2;y++) for (int z=-2;z<=2;z++) {
                 if (Math.abs(x)+Math.abs(y)+Math.abs(z)>3) continue;
                 Block b=log.getRelative(x,y,z);
-                if (!inBounds(start,b,radius) || !loaded(b)) { if (!loaded(b)) unloaded++; continue; }
+                if (!bounds.contains(b) || !loaded(b)) { if (!loaded(b)) unloaded++; continue; }
                 boolean match = b.getType().name().equals(profile.leaves)
                         || (profile.species.equals("AZALEA")
                             && b.getType() == Material.FLOWERING_AZALEA_LEAVES);
@@ -566,18 +585,7 @@ public final class TreeInspector {
                     "tree-feller.experimental-harvesting.canopy-log-recovery.max-distance", 5)));
             String selectedSpecies = best.species;
             int canopyFloor = logs.stream().mapToInt(Block::getY).min().orElse(start.getY()) + 2;
-            Set<Block> candidatesToCheck = new LinkedHashSet<>();
-            for (Block trunkLog : new ArrayList<>(logs)) {
-                if (trunkLog.getY() < canopyFloor) continue;
-                for (int dx=-search; dx<=search; dx++) for (int dy=-3; dy<=3; dy++)
-                    for (int dz=-search; dz<=search; dz++) {
-                        if (Math.max(Math.abs(dx), Math.abs(dz)) > search) continue;
-                        Block b=trunkLog.getRelative(dx,dy,dz);
-                        if (!inBounds(start,b,radius) || !loaded(b) || logs.contains(b)
-                                || b.getType()!=start.getType() || b.getY()<canopyFloor) continue;
-                        candidatesToCheck.add(b);
-                    }
-            }
+            var candidatesToCheck = canopyCandidates(start.getWorld(), logs, trunk, bounds, canopyFloor, search);
             for (Block candidate : candidatesToCheck) {
                 if (logs.contains(candidate)) continue;
                 int sameFoliage = 0;
@@ -633,7 +641,7 @@ public final class TreeInspector {
         // downstream completeness guard. Otherwise the guard sees connected
         // logs which the harvest plan has never been given a chance to include.
         if (!overflow && unloaded == 0) {
-            Completion completion = completeFaceComponent(start, logs, radius, maxLogs);
+            Completion completion = completeFaceComponent(trunk, logs, bounds, maxLogs);
             overflow = completion.overflow();
             unloaded += completion.unloaded();
             if (completion.added() > 0) {
@@ -642,7 +650,7 @@ public final class TreeInspector {
                     for (int y = -2; y <= 2; y++) for (int z = -2; z <= 2; z++) {
                         if (Math.abs(x) + Math.abs(y) + Math.abs(z) > 3) continue;
                         Block b = log.getRelative(x, y, z);
-                        if (!inBounds(start, b, radius) || !loaded(b)) continue;
+                        if (!bounds.contains(b) || !loaded(b)) continue;
                         boolean match = b.getType().name().equals(best.leaves)
                                 || (best.species.equals("AZALEA")
                                 && b.getType() == Material.FLOWERING_AZALEA_LEAVES);
@@ -659,42 +667,21 @@ public final class TreeInspector {
             && logs.contains(b.getRelative(BlockFace.SOUTH)) && logs.contains(b.getRelative(1,0,1))) {
             large=true; break;
         }
-        // Separate distinct 2x2 trunk anchors even when their branches share log faces.
-        // A connected component containing two disjoint trunk anchors is not safe to fell.
-        List<TrunkBase> anchors = trunkBases(logs, start.getType());
-        boolean multipleBases = false;
-        for (int i=0; i<anchors.size(); i++) for (int j=i+1; j<anchors.size(); j++) {
-            TrunkBase a = anchors.get(i), b = anchors.get(j);
-            if (Math.abs(a.x()-b.x()) > 1 || Math.abs(a.z()-b.z()) > 1) multipleBases = true;
-        }
-        // For normal trees, multiple widely separated ground-contact clusters also
-        // indicate a second independent tree. Side-by-side 2x2 stems are treated above.
-        Set<Block> groundedBases = new HashSet<>();
-        int lowY = logs.stream().mapToInt(Block::getY).min().orElse(start.getY());
-        for (Block log:logs) {
-            if (log.getY()>lowY+3) continue;
-            Block below=log.getRelative(BlockFace.DOWN);
-            if (loaded(below) && below.getType()!=start.getType() && below.getType().isSolid()) groundedBases.add(log);
-        }
-        for (Block a:groundedBases) for (Block b:groundedBases) {
-            if (Math.abs(a.getX()-b.getX())>2 || Math.abs(a.getZ()-b.getZ())>2) multipleBases=true;
-        }
-        // Trust the trunk-anchor test rather than an arbitrary lowest-Y 2x2 branch.
-        if (best.requiresTwoByTwo) large = !anchors.isEmpty();
+        // A wide branch is insufficient for species that require a grounded 2x2 trunk.
+        if (best.requiresTwoByTwo) large = !trunkBases(logs).isEmpty();
         Set<Block> attachments=new HashSet<>(), hazards=new HashSet<>(), nests=new HashSet<>();
         int bees=0;
         for (Block log:logs) for (BlockFace face:FACES) {
             Block adjacent=log.getRelative(face);
             if (!loaded(adjacent)) { unloaded++; continue; }
-            if ((adjacent.getType() == Material.BEE_NEST || adjacent.getType() == Material.BEEHIVE) && nests.add(adjacent)
+            Material neighbour = adjacent.getType();
+            if ((neighbour == Material.BEE_NEST || neighbour == Material.BEEHIVE) && nests.add(adjacent)
                 && adjacent.getState() instanceof Beehive nest) bees+=nest.getEntityCount();
-            if (construction(adjacent.getType())) {
+            if (construction(neighbour)) {
                 attachments.add(adjacent);
-                if (hardHazard(adjacent.getType())) hazards.add(adjacent);
+                if (hardHazard(neighbour)) hazards.add(adjacent);
             }
         }
-        // Multiple grounded columns can be branches on naturally widened trees.
-        // Their existence alone is not grounds for rejecting the selected tree.
 
         if (unloaded>0) return rejected(best.species,logs.size(),count,large,"UNLOADED_CHUNK",diagonal,nests.size(),bees,attachments.size(),unloaded,hazards.size());
         if (overflow) return rejected(best.species,logs.size(),count,large,"LOG_LIMIT_OR_RADIUS_EXCEEDED",diagonal,nests.size(),bees,attachments.size(),0,hazards.size());

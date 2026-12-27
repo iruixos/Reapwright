@@ -94,13 +94,16 @@ final class ExoticTreePlanner {
                 && root.getRelative(BlockFace.DOWN).getType()==stem)root=root.getRelative(BlockFace.DOWN);
         // Competing trunks are grounded columns. Nearby 3x3 fungus stems form one trunk.
         List<Block> competitors=new ArrayList<>();
+        var world = root.getWorld();
+        int minY = Math.max(world.getMinHeight()+1,root.getY()-10);
+        int maxY = Math.min(world.getMaxHeight()-3,root.getY()+10);
         for(int x=root.getX()-radius;x<=root.getX()+radius;x++)
             for(int z=root.getZ()-radius;z<=root.getZ()+radius;z++){
-                if(!root.getWorld().isChunkLoaded(x>>4,z>>4))continue;
-                for(int y=Math.max(root.getWorld().getMinHeight()+1,root.getY()-10);
-                        y<=Math.min(root.getWorld().getMaxHeight()-3,root.getY()+10);y++){
-                    Block b=root.getWorld().getBlockAt(x,y,z);
-                    if(b.getType()!=stem || b.equals(root)
+                if(!world.isChunkLoaded(x>>4,z>>4))continue;
+                for(int y=minY; y<=maxY; y++){
+                    if (world.getType(x,y,z) != stem) continue;
+                    Block b=world.getBlockAt(x,y,z);
+                    if(b.equals(root)
                         || b.getRelative(BlockFace.DOWN).getType()==stem
                         || b.getRelative(BlockFace.UP).getType()!=stem
                         || b.getRelative(0,2,0).getType()!=stem)continue;

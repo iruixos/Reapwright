@@ -257,7 +257,7 @@ public final class TreeFeller implements Listener {
             return false;
         }
         TreeInspector.Plan inspected = exotic ? special.inspection()
-                : inspector.plan(origin, plugin.getTreeFellerConfig(), false);
+                : inspector.plan(origin, plugin.getTreeFellerConfig());
         TreeInspector.Result result = inspected.result();
         if (inspectOnly) {
             player.sendMessage("Species: " + result.species() + " | Logs: " + result.logs()
