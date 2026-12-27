@@ -2,7 +2,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.iruixos</groupId>
   <artifactId>reapwright</artifactId>
-  <version>2.4.3</version>
+  <version>2.5.0-beta.1</version>
   <packaging>jar</packaging>
 
   <properties>
@@ -65,6 +65,13 @@
           <artifactId>*</artifactId>
         </exclusion>
       </exclusions>
+    </dependency>
+    <!-- Paper supplies SQLite at runtime. -->
+    <dependency>
+      <groupId>org.xerial</groupId>
+      <artifactId>sqlite-jdbc</artifactId>
+      <version>3.50.3.0</version>
+      <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>junit</groupId>

@@ -1,0 +1,4 @@
+name: Veinminer
+version: 'hook-fixture'
+api-version: '26.3'
+main: de.miraculixx.veinminer.VeinMinerEvent

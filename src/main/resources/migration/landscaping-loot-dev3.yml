@@ -1,0 +1,62 @@
+# Reference for comparing existing dev.3 stock values before a dev.4 upgrade.
+biome-groups:
+  coastal-aquatic: [minecraft:beach, minecraft:snowy_beach, minecraft:stony_shore, minecraft:ocean, minecraft:deep_ocean, minecraft:warm_ocean, minecraft:lukewarm_ocean, minecraft:deep_lukewarm_ocean, minecraft:cold_ocean, minecraft:deep_cold_ocean, minecraft:frozen_ocean, minecraft:deep_frozen_ocean]
+  archaeology-inspired: [minecraft:beach, minecraft:desert, minecraft:badlands, minecraft:eroded_badlands, minecraft:wooded_badlands]
+# A drop with pool picks one member per successful roll. The numbers are relative
+# weights. Equal weights give each member the same chance.
+reward-pools:
+  pottery-sherds: {ANGLER_POTTERY_SHERD: 1, ARMS_UP_POTTERY_SHERD: 1, BREWER_POTTERY_SHERD: 1, MINER_POTTERY_SHERD: 1}
+
+# Each entry rolls independently. chance is a percentage from 0 to 100. min and
+# max are inclusive quantities before Fortune. Set fortune-scaled: false on an
+# entry for a fixed multiplier of 1. Use either item or pool in each entry.
+# To test grass, uncomment the diamond entry below. To test dirt, put the same entry
+# under DIRT. Without Fortune it gives 1 or 2 diamonds per eligible break in enforce mode.
+drops:
+  overworld:
+    GRASS_BLOCK:
+      # diamond: {item: DIAMOND, chance: 100, min: 1, max: 2}
+      seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+      bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+      clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+    DIRT:
+      seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+      bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+      clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+    COARSE_DIRT:
+      seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+      bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+      clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+    ROOTED_DIRT:
+      seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+      bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+      clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+    PODZOL:
+      seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+      bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+      clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+    SAND:
+      bone: {item: BONE, chance: 0.25, min: 1, max: 1}
+      seagrass: {item: SEAGRASS, chance: 0.60, min: 1, max: 2, biome-group: coastal-aquatic}
+      nautilus-shell: {item: NAUTILUS_SHELL, chance: 0.10, min: 1, max: 1, biome-group: coastal-aquatic}
+      heart-of-the-sea: {item: HEART_OF_THE_SEA, chance: 0.002, min: 1, max: 1, biome-group: coastal-aquatic}
+      sherd: {pool: pottery-sherds, chance: 0.04, min: 1, max: 1, biome-group: archaeology-inspired}
+    RED_SAND:
+      bone: {item: BONE, chance: 0.25, min: 1, max: 1}
+      sherd: {pool: pottery-sherds, chance: 0.04, min: 1, max: 1, biome-group: archaeology-inspired}
+    GRAVEL:
+      clay: {item: CLAY_BALL, chance: 0.25, min: 1, max: 2}
+      seagrass: {item: SEAGRASS, chance: 0.60, min: 1, max: 2, biome-group: coastal-aquatic}
+      nautilus-shell: {item: NAUTILUS_SHELL, chance: 0.10, min: 1, max: 1, biome-group: coastal-aquatic}
+      heart-of-the-sea: {item: HEART_OF_THE_SEA, chance: 0.002, min: 1, max: 1, biome-group: coastal-aquatic}
+      sherd: {pool: pottery-sherds, chance: 0.04, min: 1, max: 1, biome-group: archaeology-inspired}
+    MUD:
+      clay: {item: CLAY_BALL, chance: 0.75, min: 1, max: 2}
+      bone-meal: {item: BONE_MEAL, chance: 0.30, min: 1, max: 2}
+  nether: {}
+  end: {}
+
+# {} uses the environment tables above. A key here is an exact world name and
+# replaces that world's entire table. For example, world-drops: {world: {}} turns
+# off all finds in world, even when its origin history is verified.
+world-drops: {}

@@ -1,8 +1,8 @@
 # Reapwright
 
-**Reapwright 2.4.3** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.4.3.md)
+**Reapwright 2.5.0-beta.1** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Landscaping, Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.5.0-beta.1.md)
 
-This is the main branch. Landscaping is available separately on `beta`. Main leaves existing Landscaping settings, journals and history files untouched. Keep a matching backup of the world, player data and plugin folder before changing branches.
+This is the **Landscaping beta**. It carries the local 2.4.1-dev.3 pilot forward from main 2.4.3. Fresh installs keep rewards disabled. Existing settings still apply. Beta tracks terrain and manages journals even while rewards are off. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
 ## Build and installation
 
@@ -12,17 +12,102 @@ Use JDK 25 and Maven 3.9 or later. From the project root run
 mvn clean verify
 ```
 
-Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.3.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
+Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.5.0-beta.1.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
 Before preparing a release, run the following from a clean checkout after the build.
 
 ```bash
-python3 tools/verify-release.py --tag release-2.4.3
+python3 tools/verify-release.py --tag release-2.5.0-beta.1
 ```
 
 The project version in `pom.xml` supplies the JAR name, plugin version and bundled config headers. The check compares the release tag, branch, packaged resources, Maven metadata and module contents. An existing local tag must point to the checked commit. This command prints the checksum and does not create a tag or publish anything.
 
 The build targets Paper API `26.4.1.build.88-beta`. WorldEdit 7.4.4, WorldGuard 7.0.20 and CoreProtect 24.1 are compile-time dependencies. All three integrations are optional on the server.
+
+## Landscaping
+
+A Survival player using a main-hand diamond or netherite shovel can uncover extra items by excavating original terrain. Each qualifying block gets one opportunity. The shovel and the block's normal drops and experience follow the server's ordinary break rules. Silk Touch excludes the shovel. Fortune multiplies each eligible entry’s base chance. A success awards the configured quantity from `min` through `max`.
+
+Reapwright records the spent block and the exact rolled items together before delivering a bonus. A find may arrive a few ticks after the dig while this write finishes. Items go to the player or the excavation site according to the delivery settings. Reapwright records the journal entry after delivery. The unresolved award count in `/reapwright landscaping status` can briefly include those handoffs. If an interruption leaves a count after digging has stopped, the stored award is available for administrator review.
+
+Landscaping ships **disabled**. On first startup Reapwright creates `plugins/Reapwright/config-landscaping.yml`. To evaluate a world, change the top-level `enabled` to `true`, set `origin.mode` to `audit`, and run `/reapwright reload`. Audit counts proposed decisions without awarding items or discoveries. Switch to `enforce` and reload to start awarding finds. Local origin tracking begins at installation by default, including while rewards are off.
+
+The console reports whether Landscaping loaded or reloaded, its active settings, and the world names it verified for CoreProtect history. An admin running the reload in game sees the same summary. If the file is invalid, the log identifies the error and shows which settings are still active.
+
+### Where to dig
+
+Each applicable entry rolls independently at the broken block's biome, including underground and underwater. One desert sand block can pay both Archer and Miner sherds. With Fortune III each of those sherds has a 0.20% chance and gives one sherd on a hit. Both can still turn up on the same dig.
+
+| Shovel enchantment | Stock chance multiplier | Chance for a 0.10% sherd entry |
+| --- | ---: | ---: |
+| No Fortune | 1× | 0.10% |
+| Fortune I | 1.333× | 0.1333% |
+| Fortune II | 1.667× | 0.1667% |
+| Fortune III | 2× | 0.20% |
+
+The final chance caps at 100%. Levels above III use the level III setting. The table below and the odds that follow give base chances before Fortune.
+
+| Terrain | Discoveries in the stock Overworld table |
+| --- | --- |
+| Desert sand and badlands red sand | Archer and Miner sherds in desert sand, Skull and Prize sherds in badlands red sand. Each design has its own 1 in 1,000 roll. Desert sand can also yield a water bottle and badlands red sand can yield an armadillo scute. |
+| Coastal sand and gravel | Nautilus shells, prismarine shards and crystals, and tridents. Coastal sand can yield Explorer and Plenty sherds or a Heart of the Sea. Beach sand adds empty bottles and Nautilus Armor. Warm-ocean sand adds sniffer eggs. |
+| River, mountain, and underground gravel | River gravel can yield an Angler sherd or an empty bottle. Windswept gravelly hills can yield a playable goat horn, Deep Dark gravel a Disc Fragment (5), and dripstone cave gravel a Potion of Night Vision. Ocean gravel can yield a Potion of Water Breathing. |
+| Grass, dirt, and podzol | Soil still yields wheat seeds, bone, and clay. Plains and meadow grass add banner patterns, savanna grass adds armadillo scutes, and savanna coarse dirt can yield water bottles. Jungle dirt and rooted dirt can yield torchflower seeds. Old-growth taiga podzol can yield the Relic music disc. |
+| Swamp and mangrove mud | Pitcher pods and Splash Potions of Weakness. Mud can also yield clay balls. |
+| Any enabled stock Overworld terrain | One armor trim template roll per block at 1 in 100,000. The available design follows the biome, with Wayfinder in biomes outside the named groups. |
+
+A beach armor roll succeeds 1 in 12,500 times and picks copper (60%), iron (25%), golden (12%), or diamond (3%). Hearts of the Sea and sniffer eggs each have a 1 in 50,000 chance on their respective terrain. A trident succeeds 1 in 100,000 times. One in five trident finds carries Loyalty III or Impaling IV. With Fortune III the trident chance becomes 1 in 50,000, making an enchanted trident a 1-in-250,000 find. The enchantment roll, armor tier weights and horn call selection use their usual distributions.
+
+Forest or plains dirt and coarse dirt can turn up a **Fisher’s Bundle** (1 in 1,000) with bread, a nautilus shell, three sticks and two string. Coastal gravel can turn up a **Cartographer’s Bundle** (1 in 10,000) with bread, a compass and a filled map. The map marks a real unopened buried-treasure chest with a red X. Reapwright searches loaded chunks within eight chunks on each axis. If it cannot chart a chest there, the roll awards a Fisher’s Bundle. The roll gives the player the actual bundle and its contents, including when it drops on the ground.
+
+Chances in the YAML are percentages. For instance, `0.04` means 1 in 2,500 eligible blocks on average. Exact-name entries in `world-drops` replace that world's entire table. An empty world mapping disables finds there. Nether and End tables start empty. Clay, mycelium, snow layers and snow blocks have trim entries if enabled. Suspicious sand and gravel remain available for vanilla brushing. [Complete loot table and settings](src/main/resources/config-landscaping.yml)
+
+### Upgrading from earlier development builds
+
+The 2.4.0-dev.6 migration adds `origin.legacy-terrain: sample` to `config-landscaping.yml`. An enabled server can begin awarding finds in older terrain after upgrading. For the 2.4.0-dev.5 eligibility rules, set `legacy-terrain: recorded-only` under the existing `origin` section and reload. A fresh installation still starts with Landscaping disabled.
+
+In `config-landscaping.yml`, Reapwright reads `fortune-chance-multipliers`. On upgrade it carries forward the old `fortune-quantity-multipliers` values when the new key is absent and saves a backup before rewriting the file. If both keys exist, the chance settings take precedence. An entry with `fortune-scaled: false` keeps its base chance at every level. Existing Field Journal totals remain a record of the items previously found.
+
+On startup Reapwright upgrades the three stock loot sections together when the old tables, pools and biome groups match the 2.4.0-dev.3 defaults and the world overrides are empty. It saves a sibling backup before writing the new configuration. The module switch, origin mode, verified worlds, and journal settings keep their configured values.
+
+An installation with edited loot sections or named-world overrides keeps its tables. To adopt the new finds there, use the bundled `config-landscaping.yml` as a reference and merge the desired entries and their referenced groups or pools into the server file. Apply edits with `/reapwright reload` and read the active-settings summary. The existing Landscaping database continues to hold terrain history and player discoveries.
+
+### Origin and older worlds
+
+A chunk generated and populated under Landscaping tracking can supply original terrain. Placements by any player, generated or converted material, known previous breaks, and unresolved changes withhold the bonus. A falling sand, red sand or gravel block carries its recorded origin to its landing position. A fall alone awards nothing. An attributable natural block can qualify after landing. Placed, itemized, untracked or ambiguously moved material cannot qualify. Pistons also transfer recorded origins. A cancelled break preserves the opportunity.
+
+**For a server without CoreProtect**, enable Landscaping and use the default `origin.legacy-terrain: sample`. Aim at untouched sand and run `/reapwright landscaping inspect` before digging. On a matching old beach, look for `Origin PRESUMED_NATURAL (terrain sample)` and `Unspent eligible origin: true`. The chunk itself can still show `Coverage UNKNOWN`. Reapwright checks its record for each position. Known placements, previous digs and ambiguous moves take precedence. Terrain tracked from world generation continues to use its recorded origin.
+
+For an old block that has no record, Reapwright checks the two blocks directly beneath it for ground such as soil, stone or sandstone. At least two of the four adjacent columns must also contain the same material family, level with the target or one block lower, with suitable ground underneath. The check uses loaded chunks and consults Reapwright’s records for those supporting blocks. A continuous bed of sand on sandstone can pass. A lone sand block perched on planks fails. Sandstone that Reapwright saw a player place cannot corroborate a deposit. The decision applies to the single block being inspected or excavated.
+
+A terrain match is a **presumption**. A thick player-built beach made before tracking began can look identical to a natural deposit. An isolated natural pocket can also lack enough supporting evidence. Operators who require recorded evidence can select `recorded-only`. Sampling does not grant a second roll for a previously spent position.
+
+If inspection reports a tracking gap, review the area, stand in the target chunk and run `/reapwright landscaping reconcile`. That allows Reapwright to sample unrecorded positions in this chunk. Previously spent and placed blocks keep their records.
+
+**For a server with CoreProtect**, optional background lookups add recorded edits to the local evidence. In a configured verified world, Reapwright waits for any required lookup before accepting a sample. Inspect again once it finishes. A completed empty lookup can permit a local terrain check. A verified history with retained changes can also establish presumed origin for static terrain. Gravity blocks in older chunks use the same local sample available on other servers. [CoreProtect API 13](https://docs.coreprotect.net/api/version/v13/)
+
+| Operator command | Purpose |
+| --- | --- |
+| `/reapwright landscaping status` | Show tracking, imported coverage, integrations, award and journal recovery counts, and break decisions since startup. |
+| `/reapwright landscaping inspect` | Look at a block within 12 blocks to see its origin, coverage and potential eligibility. |
+| `/reapwright landscaping reconcile` | Review the current loaded chunk for local sampling after a tracking gap. When available, queue optional CoreProtect history too. From console or for another loaded chunk, append the world name and **chunk** X and Z. |
+| `/reapwright landscaping invalidate confirm` | Retire existing positive coverage after an offline edit, rollback or known logging gap. Player discovery records are retained. |
+
+The operator commands require `reapwright.admin` (OP by default). Players receive `reapwright.landscaping` for excavation and `reapwright.landscaping.journal` for crafting and reading by default.
+
+### Landscaper's Field Journal
+
+When Landscaping and journal crafting are enabled, players with the journal permission learn the recipe when they join. Open the green recipe book in your inventory or at a crafting table and search for **journal**. Select **Landscaper's Field Journal** to fill the grid. With the craftable-only filter on, the recipe appears when you have both ingredients. Reloading Reapwright updates recipe availability for online players.
+
+Combine **one ordinary book and one flint** in any crafting grid. Each physical copy belongs to its crafter and shows their discoveries, quantities, first-find details, terrain records and milestones. Players accrue records without carrying a book. A replacement shows the same history. The shared book and lectern view hide undiscovered entries and exact coordinates by default. With `owner-only-exact` set, the owner can right-click the air with the book to read private coordinates.
+
+A dropped journal resists ordinary damage and despawn. If it falls into the void, Reapwright queues the same copy for its owner and returns it when inventory space is available. Normal chest, lectern, death-storage and keep-inventory transfers retain ownership. The protection also recognizes journals inside dropped bundles and portable containers. Book cloning, renaming and automated crafting of a player's journal are blocked.
+
+The configuration and the SQLite records in `plugins/Reapwright/landscaping/` belong together. Back them up with the world and player data while the server is stopped. A rejected reload keeps the last valid settings. An unclean shutdown or an observed gap in tracking suspends prior positive coverage. If a crash interrupts delivery of a find or journal, the status command shows unresolved transactions for administrator review. Restoring the matching backup preserves consistent world, discovery and inventory records. Main leaves the pilot files untouched. Store journals safely before returning to main because they have no special protection there.
+
+### Testing the pilot
+
+Use a disposable world for the [Paper test probes](tools/landscaping/README.md). The probes change test data and shut down the server. The supervised Survival shovel trial and balance review remain open.
 
 ## Crop harvesting
 
@@ -135,12 +220,13 @@ Leave `trust-day-one-history: true` only if the relevant worlds have continuous,
 
 ## Module configuration files and migration
 
-Reapwright separates module settings into four files under `plugins/Reapwright/`:
+Reapwright separates module settings into five files under `plugins/Reapwright/`:
 
 | File | Purpose |
 | --- | --- |
 | `config.yml` | Crop harvesting and poisonous-potato composting/brewing |
 | `config-treefeller.yml` | All Tree Feller settings, detection limits, sapling rates, bonus loot, integration safeguards and debug controls |
+| `config-landscaping.yml` | Shovels, terrain, loot tables, origin coverage, journal settings and milestones |
 | `config-hearthkeeper.yml` | Cooking enable switch, recipe ingredients, cook times, servings and bowl items |
 | `config-mining.yml` | Mining enable switch, player-placed block detection, pickaxe eligibility, Fortune quantity multiplier, allowed block types and separate stone and ore bonus tables |
 
@@ -154,4 +240,4 @@ Legacy flat mining tables still load. Basalt, Blackstone, and Netherrack entries
 
 Each configuration starts with the Reapwright version that created it and the version that last wrote it. Older files without a recorded creation version show `unknown (legacy file)`. The modification version tracks plugin writes, including metadata added to an old file. Manual edits do not update it.
 
-`/reapwright reload` reloads all four configuration files. A failed load reports the affected files and retains the last working settings for those modules. Other valid modules can still reload. A successful Tree Feller reload cancels pending harvest plans. Restart after replacing the plugin JAR.
+`/reapwright reload` reloads all five configuration files. A failed load reports the affected files and retains the last working settings for those modules. Other valid modules can still reload. A successful Tree Feller reload cancels pending harvest plans. Restart after replacing the plugin JAR.

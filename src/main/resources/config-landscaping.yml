@@ -1,0 +1,215 @@
+# Created by Reapwright: ${project.version}
+# Last modified by Reapwright: ${project.version}
+
+# Set enabled to true to turn on Landscaping. Apply edits with /reapwright reload.
+# If a 100% test gives only the usual block drops, check the block's origin before
+# changing the chance. See verified-worlds and the chunk check below.
+enabled: false
+
+# Records that this file has already been checked for the dev.3 stock loot update.
+stock-loot-revision: 4
+
+bonus-loot:
+  # Allow extra finds on eligible digs. Each original block gets one opportunity.
+  enabled: true
+  # true puts finds in the player's inventory and drops any overflow at the block.
+  # false drops all finds at the block.
+  insert-drops-into-inventory: true
+
+# Players need Survival mode, reapwright.landscaping (granted by default), and an
+# enabled shovel in their main hand. Silk Touch disqualifies the shovel.
+eligible-tools: {diamond: true, netherite: true}
+# Fortune multiplies each eligible entry’s chance to succeed, up to 100%.
+# A successful roll gives the configured min..max quantity at every Fortune level.
+fortune-chance-multipliers: {I: 1.333, II: 1.667, III: 2.0}
+# A material needs both a place in this list and a reward in its active drop table.
+# CLAY, MYCELIUM, SNOW (layers) and SNOW_BLOCK are also supported.
+enabled-blocks: [GRASS_BLOCK, DIRT, COARSE_DIRT, ROOTED_DIRT, PODZOL, SAND, RED_SAND, GRAVEL, MUD]
+
+origin:
+  # sample can admit an unrecorded block when the surrounding terrain and substrate
+  # match a natural deposit. A suitably built deposit from before tracking may also
+  # match. Known placements, modifications and spent digs take precedence.
+  # recorded-only requires tracked origin or qualifying historical evidence.
+  legacy-terrain: sample
+  # enforce awards finds on eligible breaks. audit records the decisions and gives
+  # ordinary block drops only. Player placements and previously dug blocks are ineligible.
+  mode: enforce
+  # Keep observing generation, placements and other changes while Landscaping is off.
+  # Untouched terrain generated and populated under tracking has origin NATURAL.
+  # Chunks that already existed when tracking began, including pregenerated terrain,
+  # start UNKNOWN.
+  track-while-disabled: true
+  coreprotect:
+    # Use the optional CoreProtect API (13+) to look up past block changes.
+    enabled: true
+    # Allow background reads for loaded chunks. In a verified world, digging an
+    # UNKNOWN block can queue its chunk. Only subsequent digs can benefit from that lookup.
+    historical-reconciliation: true
+    # List exact world names only where CoreProtect has logged placements, breaks,
+    # piston moves and other terrain changes since world creation. Confirm the records
+    # are still retained and pending writes have reached the database before importing.
+    # For an Overworld named world with that history, use verified-worlds: [world]
+    # Leave out worlds with gaps or purges. With [], manual lookups can still identify
+    # changed blocks. Sampling can still evaluate otherwise unrecorded terrain.
+    # A successful lookup in a verified world can mark untouched grass, dirt and other
+    # static terrain PRESUMED_NATURAL. Empty or incomplete history leaves it UNKNOWN.
+    # History alone cannot establish the origin of sand, red sand or gravel.
+    verified-worlds: []
+
+# Checking a 100% drop (requires reapwright.admin for the commands)
+# 1. Aim at an untouched grass or dirt block within 12 blocks and run
+#    /reapwright landscaping inspect before digging. Check eligibility and its source.
+#    In sample mode an old unrecorded deposit may qualify from its surroundings.
+#    To test CoreProtect history on a legacy chunk, continue below.
+# 2. After editing verified-worlds, run /reapwright reload. Check the verified world
+#    count with /reapwright landscaping status. If it is still zero, check the exact
+#    world name, both CoreProtect switches above, and CoreProtect's world logging settings.
+# 3. Stand in the chunk and run /reapwright landscaping reconcile. Keep it loaded.
+#    From console, supply the world name and chunk X/Z. For block X=42, Z=660 use
+#    /reapwright landscaping reconcile world 2 41
+# 4. When status reports "static terrain reconciled", inspect the block again. Look for
+#    "Coverage HISTORY", "Origin PRESUMED_NATURAL" and "Unspent eligible origin: true".
+#    This confirms the origin. Test the configured material with an eligible shovel.
+#    In status, manual/unknown counts digs skipped for unknown origin since server startup.
+
+# Biomes refer to the position of the original block, including underground and underwater.
+biome-groups:
+  shore: [minecraft:beach, minecraft:snowy_beach, minecraft:stony_shore]
+  ocean: [minecraft:ocean, minecraft:deep_ocean, minecraft:warm_ocean, minecraft:lukewarm_ocean, minecraft:deep_lukewarm_ocean, minecraft:cold_ocean, minecraft:deep_cold_ocean, minecraft:frozen_ocean, minecraft:deep_frozen_ocean]
+  coastal: [minecraft:beach, minecraft:snowy_beach, minecraft:stony_shore, minecraft:ocean, minecraft:deep_ocean, minecraft:warm_ocean, minecraft:lukewarm_ocean, minecraft:deep_lukewarm_ocean, minecraft:cold_ocean, minecraft:deep_cold_ocean, minecraft:frozen_ocean, minecraft:deep_frozen_ocean]
+  warm-ocean: [minecraft:warm_ocean]
+  river: [minecraft:river, minecraft:frozen_river]
+  desert: [minecraft:desert]
+  badlands: [minecraft:badlands, minecraft:eroded_badlands, minecraft:wooded_badlands]
+  jungle: [minecraft:jungle, minecraft:sparse_jungle, minecraft:bamboo_jungle]
+  plains: [minecraft:plains, minecraft:sunflower_plains, minecraft:meadow]
+  forest-and-plains: [minecraft:forest, minecraft:flower_forest, minecraft:birch_forest, minecraft:old_growth_birch_forest, minecraft:dark_forest, minecraft:pale_garden, minecraft:plains, minecraft:sunflower_plains]
+  swamp: [minecraft:swamp, minecraft:mangrove_swamp]
+  savanna: [minecraft:savanna, minecraft:savanna_plateau, minecraft:windswept_savanna]
+  old-growth-taiga: [minecraft:old_growth_pine_taiga, minecraft:old_growth_spruce_taiga]
+  gravelly-hills: [minecraft:windswept_gravelly_hills]
+  deep-dark: [minecraft:deep_dark]
+  dripstone: [minecraft:dripstone_caves]
+
+# A successful armor find picks a single tier. The values are relative weights.
+reward-pools:
+  nautilus-armor: {COPPER_NAUTILUS_ARMOR: 60, IRON_NAUTILUS_ARMOR: 25, GOLDEN_NAUTILUS_ARMOR: 12, DIAMOND_NAUTILUS_ARMOR: 3}
+
+# Each applicable entry rolls independently. chance is a percentage. min and max
+# give the inclusive quantity for a successful roll. A pool picks one weighted item.
+# A variant supplies item data such as a potion effect or a filled bundle.
+# Fortune III doubles each stock entry’s chance, up to 100%.
+# Add fortune-scaled: false to keep an entry’s base chance at every level.
+#
+# YAML anchors (&name) identify entries shared across blocks. A merge (<<: *name)
+# includes those entries. An entry written directly under a block overrides the
+# shared entry with the same key. chance: 0 disables a complete entry.
+drops:
+  overworld:
+    GRASS_BLOCK:
+      # For a 100% test, uncomment this line and inspect fresh grass before digging.
+      # diamond: {item: DIAMOND, chance: 100, min: 1, max: 2}
+      <<:
+        - &soil
+          seeds: {item: WHEAT_SEEDS, chance: 1.00, min: 1, max: 2}
+          bone: {item: BONE, chance: 0.20, min: 1, max: 1}
+          clay: {item: CLAY_BALL, chance: 0.30, min: 1, max: 2}
+        # Exactly one stock trim applies at a dig site. Wayfinder covers other biomes,
+        # including custom Overworld biomes. Base chance is 1 in 100,000 per eligible dig.
+        - &trims
+          coast-trim: {item: COAST_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: shore}
+          tide-trim: {item: TIDE_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: ocean}
+          desert-trim: {item: DUNE_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: desert}
+          badlands-trim: {item: DUNE_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: badlands}
+          wild-trim: {item: WILD_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: jungle}
+          sentry-trim: {item: SENTRY_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, biome-group: plains}
+          wayfinder-trim: {item: WAYFINDER_ARMOR_TRIM_SMITHING_TEMPLATE, chance: 0.001, min: 1, max: 1, exclude-biome-groups: [shore, ocean, desert, badlands, jungle, plains]}
+      flower-charge: {item: FLOWER_BANNER_PATTERN, chance: 0.10, min: 1, max: 1, biome-group: plains}
+      bordure-indented: {item: BORDURE_INDENTED_BANNER_PATTERN, chance: 0.10, min: 1, max: 1, biome-group: plains}
+      armadillo-scute: {item: ARMADILLO_SCUTE, chance: 0.20, min: 1, max: 1, biome-group: savanna, rarity: Rare}
+    DIRT:
+      <<: [*soil, *trims]
+      torchflower: &torchflower {item: TORCHFLOWER_SEEDS, chance: 0.20, min: 1, max: 1, biome-group: jungle, rarity: Rare}
+      lost-bundle: &lost-bundle {item: BUNDLE, variant: fisher-bundle, chance: 0.10, min: 1, max: 1, biome-group: forest-and-plains}
+    COARSE_DIRT:
+      <<: [*soil, *trims]
+      lost-bundle: *lost-bundle
+      water-bottle: {item: POTION, variant: potion, potion-type: water, chance: 0.20, min: 1, max: 1, biome-group: savanna, rarity: Rare}
+    ROOTED_DIRT:
+      <<: [*soil, *trims]
+      torchflower: *torchflower
+    PODZOL:
+      <<: [*soil, *trims]
+      relic-disc: {item: MUSIC_DISC_RELIC, chance: 0.006666666666666667, min: 1, max: 1, biome-group: old-growth-taiga}
+    SAND:
+      <<:
+        - *trims
+        - &coastal-finds
+          nautilus-shell: {item: NAUTILUS_SHELL, chance: 0.10, min: 1, max: 1, biome-group: coastal}
+          prismarine-shards: {item: PRISMARINE_SHARD, chance: 0.05, min: 1, max: 3, biome-group: coastal}
+          prismarine-crystals: {item: PRISMARINE_CRYSTALS, chance: 0.025, min: 1, max: 2, biome-group: coastal}
+          # One in five successful trident finds is enchanted at every Fortune level.
+          trident: {item: TRIDENT, variant: trident, enchant-chance: 20, chance: 0.001, min: 1, max: 1, biome-group: coastal}
+      bone: {item: BONE, chance: 0.25, min: 1, max: 1}
+      archer-sherd: {item: ARCHER_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: desert}
+      miner-sherd: {item: MINER_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: desert}
+      explorer-sherd: {item: EXPLORER_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: coastal}
+      plenty-sherd: {item: PLENTY_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: coastal}
+      heart-of-the-sea: {item: HEART_OF_THE_SEA, chance: 0.002, min: 1, max: 1, biome-group: coastal}
+      nautilus-armor: {pool: nautilus-armor, chance: 0.008, min: 1, max: 1, biome-group: shore}
+      sniffer-egg: {item: SNIFFER_EGG, chance: 0.002, min: 1, max: 1, biome-group: warm-ocean}
+      empty-bottle: {item: GLASS_BOTTLE, chance: 0.40, min: 1, max: 1, biome-group: shore}
+      water-bottle: {item: POTION, variant: potion, potion-type: water, chance: 0.20, min: 1, max: 1, biome-group: desert, rarity: Rare}
+    RED_SAND:
+      <<: *trims
+      bone: {item: BONE, chance: 0.25, min: 1, max: 1}
+      skull-sherd: {item: SKULL_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: badlands}
+      prize-sherd: {item: PRIZE_POTTERY_SHERD, chance: 0.10, min: 1, max: 1, biome-group: badlands}
+      armadillo-scute: {item: ARMADILLO_SCUTE, chance: 0.20, min: 1, max: 1, biome-group: badlands, rarity: Rare}
+    GRAVEL:
+      <<: [*trims, *coastal-finds]
+      clay: {item: CLAY_BALL, chance: 0.25, min: 1, max: 2}
+      angler-sherd: {item: ANGLER_POTTERY_SHERD, chance: 0.20, min: 1, max: 1, biome-group: river, rarity: Rare}
+      goat-horn: {item: GOAT_HORN, variant: goat-horn, chance: 0.04, min: 1, max: 1, biome-group: gravelly-hills}
+      disc-fragment: {item: DISC_FRAGMENT_5, chance: 0.20, min: 1, max: 1, biome-group: deep-dark, rarity: Rare}
+      cartographer-bundle: {item: BUNDLE, variant: cartographer-bundle, chance: 0.01, min: 1, max: 1, biome-group: coastal}
+      empty-bottle: {item: GLASS_BOTTLE, chance: 0.40, min: 1, max: 1, biome-group: river}
+      water-breathing: {item: POTION, variant: potion, potion-type: water_breathing, chance: 0.04, min: 1, max: 1, biome-group: ocean}
+      night-vision: {item: POTION, variant: potion, potion-type: night_vision, chance: 0.04, min: 1, max: 1, biome-group: dripstone}
+    MUD:
+      <<: *trims
+      clay: {item: CLAY_BALL, chance: 0.75, min: 1, max: 2}
+      pitcher-pod: {item: PITCHER_POD, chance: 0.20, min: 1, max: 1, biome-group: swamp, rarity: Rare}
+      splash-weakness: {item: SPLASH_POTION, variant: potion, potion-type: weakness, chance: 0.02, min: 1, max: 1, biome-group: swamp}
+    # These four optional materials roll trims only if added to enabled-blocks.
+    CLAY: {<<: *trims}
+    MYCELIUM: {<<: *trims}
+    SNOW: {<<: *trims}
+    SNOW_BLOCK: {<<: *trims}
+  nether: {}
+  end: {}
+
+# {} uses the environment tables above. A key here is an exact world name and
+# replaces that world's entire table. For example, world-drops: {world: {}} turns
+# off all finds in world, even when its origin history is verified.
+world-drops: {}
+
+journal:
+  # Record excavations and discoveries even when the player is not carrying the journal.
+  enabled: true
+  # Players can craft their journal with one ordinary book and one flint.
+  crafting-enabled: true
+  # Set false to list configured items the owner has yet to discover.
+  hide-undiscovered: true
+  # hidden omits coordinates. approximate shows the chunk. owner-only-exact shows
+  # block coordinates to the owner when they open the journal in hand.
+  coordinates: hidden
+  # First finds and optional Rare finds notify the player who dug the block.
+  first-discovery-message: true
+  notifications: {sound: true, particles: true, rarity-announcements: false}
+  # Use increasing positive counts. An empty list skips that category's thresholds.
+  milestones:
+    excavated-blocks: [100, 1000, 10000, 50000]
+    unique-finds: [1, 5, 10]
+    terrain-families: [1, 3]

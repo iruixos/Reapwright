@@ -1,6 +1,7 @@
 package com.iruixos.reapwright;
 
 import com.iruixos.reapwright.hearthkeeper.Hearthkeeper;
+import com.iruixos.reapwright.landscaping.Landscaping;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
@@ -44,6 +45,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     private Hearthkeeper hearthkeeper;
+    private Landscaping landscaping;
     private NamespacedKey potatoRecipeKey;
     private boolean potatoRecipeActive;
     private com.iruixos.reapwright.treefeller.TreeProtectionAudit cropProtection;
@@ -71,6 +73,8 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         miningBonusLoot = new com.iruixos.reapwright.mining.MiningBonusLoot(this);
         getServer().getPluginManager().registerEvents(miningBonusLoot, this);
         com.iruixos.reapwright.mining.VeinminerMiningHook.register(this, miningBonusLoot);
+        landscaping = new Landscaping(this);
+        landscaping.start();
         treeFeller.logStatus();
         hearthkeeper = new Hearthkeeper(this);
         hearthkeeper.reload();
@@ -153,6 +157,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     }
 
     @Override public void onDisable() {
+        if (landscaping != null) landscaping.stop();
         if (miningBonusLoot != null) miningBonusLoot.stop();
         if (hearthkeeper != null) hearthkeeper.stop();
         if (potatoRecipeActive) getServer().removeRecipe(potatoRecipeKey);
@@ -174,6 +179,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onResourcesReloaded(io.papermc.paper.event.server.ServerResourcesReloadedEvent event) {
         syncPotatoRecipe();
+        if (landscaping != null) landscaping.recipes();
     }
 
     private void syncPotatoRecipe() {
@@ -216,10 +222,12 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         if (args.length == 1) {
             List<String> choices = new ArrayList<>();
             if (sender.hasPermission(Hearthkeeper.PERMISSION)) choices.add("recipes");
-            if (sender.hasPermission("reapwright.admin")) choices.addAll(List.of("reload", "tree", "mining"));
+            if (sender.hasPermission("reapwright.admin")) choices.addAll(List.of("reload", "tree", "mining", "landscaping"));
             return choices.stream().filter(s -> s.startsWith(args[0].toLowerCase(java.util.Locale.ROOT))).toList();
         }
         if (!sender.hasPermission("reapwright.admin")) return java.util.List.of();
+        if (args.length == 2 && args[0].equalsIgnoreCase("landscaping")) return List.of("status", "inspect", "reconcile", "invalidate").stream()
+                .filter(s -> s.startsWith(args[1].toLowerCase(java.util.Locale.ROOT))).toList();
         if (args.length == 2 && args[0].equalsIgnoreCase("mining")) return List.of("status", "inspect").stream()
                 .filter(s -> s.startsWith(args[1].toLowerCase(java.util.Locale.ROOT))).toList();
         if (args.length == 2 && args[0].equalsIgnoreCase("tree")) return java.util.List.of("debug").stream()
@@ -228,6 +236,10 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length > 0 && args[0].equalsIgnoreCase("landscaping")) {
+            landscaping.command(sender, args);
+            return true;
+        }
         if (args.length > 0 && args[0].equalsIgnoreCase("mining")) {
             if (!sender.hasPermission("reapwright.admin")) sender.sendMessage("You do not have permission.");
             else if (args.length == 2 && args[1].equalsIgnoreCase("status")) miningBonusLoot.showOriginStatus(sender);
@@ -270,7 +282,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (args.length != 1 || !args[0].equalsIgnoreCase("reload")) {
-            sender.sendMessage("Usage: /" + label + " recipes | reload | tree debug | mining status | mining inspect");
+            sender.sendMessage("Usage: /" + label + " recipes | reload | tree debug | mining status | mining inspect | landscaping status");
             return true;
         }
         if (!sender.hasPermission("reapwright.admin")) {
@@ -281,6 +293,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         if (!loadSettings()) failures.add("config.yml / " + TreeFellerConfigFiles.FILE_NAME);
         if (!miningBonusLoot.reload()) failures.add("config-mining.yml");
         treeFeller.logStatus();
+        if (!landscaping.reload(sender)) failures.add("config-landscaping.yml");
         if (!hearthkeeper.reload()) failures.add("config-hearthkeeper.yml");
         if (failures.isEmpty()) sender.sendMessage("Reapwright configuration reloaded.");
         else sender.sendMessage("Reload incomplete. Previous settings remain active for the failed modules. Check "

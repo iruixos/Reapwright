@@ -18,14 +18,45 @@ import java.util.stream.Collectors;
 
 /** Standard WorldEdit edits, including undo and redo, reach the BEFORE_CHANGE extent. */
 public final class WorldEditOriginHook {
-    private final BulkMiningEdits edits;
-    private final Set<String> miningTypes = Arrays.stream(Material.values()).filter(MiningBonusLoot::tracked)
-            .map(type -> type.getKey().toString()).collect(Collectors.toUnmodifiableSet());
-
-    private WorldEditOriginHook(BulkMiningEdits edits) { this.edits = edits; }
-
+    public interface Observer {
+        void begin(org.bukkit.World world, int x, int y, int z);
+        void end(org.bukkit.World world, int x, int y, int z, boolean changed);
+    }
+    private final Set<String> types;
+    private final Set<String> removedTypes;
+    private final Observer observer;
+    private WorldEditOriginHook(Set<String> types, Set<String> removedTypes, Observer observer) {
+        this.types = types;
+        this.removedTypes = removedTypes;
+        this.observer = observer;
+    }
     static Runnable start(BulkMiningEdits edits) {
-        var listener = new WorldEditOriginHook(edits);
+        var types = Arrays.stream(Material.values())
+                            .filter(MiningBonusLoot::tracked)
+                            .map(type -> type.getKey().toString())
+                            .collect(Collectors.toUnmodifiableSet());
+        return observe(types, false, new Observer() {
+            public void begin(org.bukkit.World w, int x, int y, int z) {
+                if (!Bukkit.isPrimaryThread())
+                    edits.begin(new BulkMiningEdits.Position(w, x, y, z));
+            }
+            public void end(org.bukkit.World w, int x, int y, int z, boolean changed) {
+                var pos = new BulkMiningEdits.Position(w, x, y, z);
+                try {
+                    if (changed)
+                        edits.record(pos);
+                } finally {
+                    if (!Bukkit.isPrimaryThread())
+                        edits.end(pos);
+                }
+            }
+        });
+    }
+    public static Runnable observe(Set<String> types, boolean removals, Observer observer) {
+        return observe(types, removals ? types : Set.of(), observer);
+    }
+    public static Runnable observe(Set<String> types, Set<String> removedTypes, Observer observer) {
+        var listener = new WorldEditOriginHook(types, removedTypes, observer);
         var bus = WorldEdit.getInstance().getEventBus();
         bus.register(listener);
         return () -> bus.unregister(listener);
@@ -33,21 +64,24 @@ public final class WorldEditOriginHook {
 
     @Subscribe
     public void editSession(EditSessionEvent event) {
-        if (event.getStage() != EditSession.Stage.BEFORE_CHANGE || !(event.getWorld() instanceof BukkitWorld bukkit)) return;
+        if (event.getStage() != EditSession.Stage.BEFORE_CHANGE
+                || !(event.getWorld() instanceof BukkitWorld bukkit))
+            return;
         var world = bukkit.getWorld();
         event.setExtent(new AbstractDelegateExtent(event.getExtent()) {
-            @Override public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 position, T value)
+            @Override
+            public <T extends BlockStateHolder<T>> boolean setBlock(BlockVector3 position, T value)
                     throws WorldEditException {
-                if (!miningTypes.contains(value.getBlockType().id())) return super.setBlock(position, value);
-                var spot = new BulkMiningEdits.Position(world, position.x(), position.y(), position.z());
-                boolean worker = !Bukkit.isPrimaryThread();
-                if (worker) edits.begin(spot);
+                if (!types.contains(value.getBlockType().id())
+                        && (removedTypes.isEmpty() || !removedTypes.contains(getBlock(position).getBlockType().id())))
+                    return super.setBlock(position, value);
+                observer.begin(world, position.x(), position.y(), position.z());
+                boolean changed = false;
                 try {
-                    boolean changed = super.setBlock(position, value);
-                    if (changed) edits.record(spot);
+                    changed = super.setBlock(position, value);
                     return changed;
                 } finally {
-                    if (worker) edits.end(spot);
+                    observer.end(world, position.x(), position.y(), position.z(), changed);
                 }
             }
         });

@@ -5,11 +5,11 @@ api-version: '26.4.1'
 author: iruixos
 folia-supported: false
 softdepend: [WorldEdit, WorldGuard, CoreProtect, Veinminer, WayBridge, Nexora]
-description: Near-vanilla crop harvesting, tree felling, mining bonus loot and shared campfire cooking.
+description: Near-vanilla crop harvesting, tree felling, mining and landscaping finds, and shared campfire cooking.
 commands:
   reapwright:
     description: Reapwright administration
-    usage: /reapwright recipes | reload | tree debug | mining status | mining inspect
+    usage: /reapwright recipes | reload | tree debug | mining status | mining inspect | landscaping <status|inspect|reconcile|invalidate>
 permissions:
   reapwright.use:
     description: Allows harvesting with supported hoes
@@ -23,6 +23,12 @@ permissions:
   reapwright.hearthkeeper:
     description: Allows cooking, inspecting and serving food at shared Hearthkeeper pots
     default: true
+  reapwright.landscaping:
+    description: Allows eligible Survival excavation rewards
+    default: true
+  reapwright.landscaping.journal:
+    description: Allows crafting and reading field journals
+    default: true
   reapwright.admin:
-    description: Allows reloading configuration, inspecting Mining origins and viewing diagnostics
+    description: Allows reloading settings, inspecting Mining and Landscaping origins, reconciling coverage and viewing diagnostics
     default: op

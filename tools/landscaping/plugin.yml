@@ -1,0 +1,5 @@
+name: LandscapingProbe
+version: '1'
+main: com.iruixos.reapwright.check.LandscapingProbe
+api-version: '26.4.1'
+softdepend: [Reapwright, WorldEdit, WorldGuard, Veinminer, VanillaPlusSuite]
