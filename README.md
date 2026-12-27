@@ -1,20 +1,20 @@
 # Reapwright
 
-A near-vanilla quality-of-life plugin for **Paper 26.3** and **Java 25**, providing crop harvesting and replanting, with optional Tree Feller, Mining and Hearthkeeper cooking modules.
+**Reapwright 2.4.3** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.4.3.md)
 
-**Version 2.3.2** fixes a case where right-click harvesting silently skipped every crop when running alongside Mark & Mantle. It builds on Reapwright 2.3.1 for Paper 26.3 build 263.
+This is the main branch. Landscaping is available separately on `beta`. Main leaves existing Landscaping settings, journals and history files untouched. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
 ## Build and installation
 
-Requirements: JDK 25, Maven 3.9+, and a Paper 26.3 server. From the extracted project:
+Use JDK 25 and Maven 3.9 or later. From the project root run
 
 ```bash
-mvn clean package
+mvn clean verify
 ```
 
-Stop the server, remove the previous Reapwright JAR from `plugins/`, and install `target/reapwright-2.3.2.jar`. Restart the server. An upgrade retains the existing YAML files and their saved module settings. Paper supplies the server API. WorldEdit, WorldGuard and CoreProtect are optional server plugins.
+Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.3.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
-Reapwright compiles against Paper API `26.3.build.263-stable`, WorldGuard `7.0.20`, and CoreProtect `24.1`. The optional integrations use the plugins installed on the server.
+The build targets Paper API `26.4.1.build.88-beta`. WorldEdit 7.4.4, WorldGuard 7.0.20 and CoreProtect 24.1 are compile-time dependencies. All three integrations are optional on the server.
 
 ## Crop harvesting
 

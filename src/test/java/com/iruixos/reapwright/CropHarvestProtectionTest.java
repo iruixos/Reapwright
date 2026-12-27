@@ -228,6 +228,25 @@ public class CropHarvestProtectionTest {
         verifyUntouched();
     }
 
+    @Test public void deniedFollowUpAfterHarvestIsSilentAndDoesNotConsumeAnotherClick() {
+        // Replanting can move the server's second ray trace onto a different mature crop.
+        plugin.onInteract(click());
+        var followUp = click();
+        followUp.setUseInteractedBlock(Event.Result.DENY);
+        followUp.setUseItemInHand(Event.Result.DEFAULT);
+        plugin.onInteract(followUp);
+        assertEquals(Event.Result.DENY, followUp.useInteractedBlock());
+        assertEquals(Event.Result.DEFAULT, followUp.useItemInHand());
+        verify(block).setBlockData(replanted, true);
+        verify(player).damageItemStack(EquipmentSlot.HAND, 1);
+        verify(player, never()).sendActionBar(any(Component.class));
+
+        // A separate, valid click on a mature crop must still work immediately.
+        plugin.onInteract(click());
+        verify(block, times(2)).setBlockData(replanted, true);
+        verify(player, times(2)).damageItemStack(EquipmentSlot.HAND, 1);
+    }
+
     @Test public void explicitBlockAndItemDenialsEachStopHarvesting() {
         var deniedBlock = click();
         deniedBlock.setUseInteractedBlock(Event.Result.DENY);
@@ -237,6 +256,11 @@ public class CropHarvestProtectionTest {
         deniedTool.setUseInteractedBlock(Event.Result.ALLOW);
         deniedTool.setUseItemInHand(Event.Result.DENY);
         plugin.onInteract(deniedTool);
+        var cancelled = click();
+        cancelled.setCancelled(true);
+        plugin.onInteract(cancelled);
+        assertTrue(cancelled.isCancelled());
+        verify(player, never()).sendActionBar(any(Component.class));
         verify(plugins, never()).callEvent(any());
         verifyUntouched();
     }

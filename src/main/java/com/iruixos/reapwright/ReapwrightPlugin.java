@@ -347,6 +347,9 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND) return;
+        // After replanting, Paper can ray-trace the same click onto the next crop with block use denied.
+        // Respect both vetoes silently. A denied event alone does not mean the harvest failed.
+        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
         Player player = event.getPlayer();
         if (player.getGameMode() == GameMode.SPECTATOR) return;
         Block block = event.getClickedBlock();
@@ -356,10 +359,6 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         if (!allowedTools.contains(hoe.getType())) return;
         if (!player.hasPermission("reapwright.use")) {
             player.sendActionBar(Component.text("You do not have permission to harvest with a hoe."));
-            return;
-        }
-        if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) {
-            player.sendActionBar(Component.text("The server blocked this harvest interaction."));
             return;
         }
         if (!(block.getBlockData() instanceof Ageable crop)) return;

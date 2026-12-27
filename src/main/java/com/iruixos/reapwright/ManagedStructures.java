@@ -18,13 +18,21 @@ public final class ManagedStructures {
     private final Plugin plugin;
     public ManagedStructures(Plugin plugin) { this.plugin = plugin; }
 
+    private static final ClassValue<java.util.Optional<Method>> GUILD_GENERATED = new ClassValue<>() {
+        @Override protected java.util.Optional<Method> computeValue(Class<?> owner) {
+            try { return java.util.Optional.of(owner.getMethod("isGeneratedBlock", Block.class)); }
+            catch (NoSuchMethodException missing) { return java.util.Optional.empty(); }
+        }
+    };
+
     /** The local guild plugin owns the provenance of its journalled world edits. */
     public static boolean guildGenerated(Block block) {
         Plugin guild = Bukkit.getPluginManager().getPlugin("MarkAndMantle");
         if (guild == null) return false;
         if (!guild.isEnabled()) return true;
         try {
-            return !Boolean.FALSE.equals(guild.getClass().getMethod("isGeneratedBlock", Block.class).invoke(guild, block));
+            Method method=GUILD_GENERATED.get(guild.getClass()).orElse(null);
+            return method==null || !Boolean.FALSE.equals(method.invoke(guild, block));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             return true;
         }
