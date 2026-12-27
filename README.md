@@ -1,6 +1,29 @@
-# Reapwright
+<p align="center">
+  <img src="assets/icon2.png" alt="Reapwright icon" width="180" height="180" />
+</p>
 
-**Reapwright 2.4.3** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.4.3.md)
+<h1 align="center">Reapwright</h1>
+
+<p align="center">
+  <strong>Harvest and replant crops with one right-click.</strong>
+</p>
+
+<p align="center">
+  <a href="https://iruixos.com/#plugins/reapwright"><img src="https://flat.badgen.net/badge/website/iruixos.com/00a884" alt="Visit Reapwright on iruixos.com" /></a>
+  <a href="https://github.com/iruixos/Reapwright/releases/latest"><img src="https://flat.badgen.net/github/release/iruixos/Reapwright/latest?color=00a884&amp;label=release" alt="Latest Reapwright release" /></a>
+  <a href="LICENSE"><img src="https://flat.badgen.net/github/license/iruixos/Reapwright?color=f07832" alt="MIT license" /></a>
+  <a href="https://github.com/iruixos/Reapwright/releases"><img src="https://flat.badgen.net/github/assets-dl/iruixos/Reapwright/total?color=00a884&amp;label=downloads" alt="GitHub release asset downloads" /></a>
+</p>
+
+<p align="center">
+  <img src="assets/reapwright-header.png" alt="Reapwright farm with ripe wheat, newly planted rows, stacked logs, a mine and a Hearthkeeper pot simmering over a campfire." width="100%" />
+</p>
+
+Use a diamond or netherite hoe to harvest one ripe crop or a patch up to 9×9. Reapwright replants from the drops or your inventory. [Tree Feller](#tree-feller), [Mining rewards](#experimental-mining-module) and [Hearthkeeper cooking](#hearthkeeper-cooking) are optional.
+
+**Reapwright 2.4.3** runs on **Paper 26.4.1** (tested on build 88) with **Java 25**. Players can join with a vanilla **Minecraft Java Edition 26.4.1** client.
+
+[Download 2.4.3 (JAR)](https://github.com/iruixos/Reapwright/releases/download/release-2.4.3/reapwright-2.4.3.jar) · [Install](#build-and-installation) · [Release notes](RELEASE-NOTES-2.4.3.md)
 
 This is the main branch. Landscaping is available separately on `beta`. Main leaves existing Landscaping settings, journals and history files untouched. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
