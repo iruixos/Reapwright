@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="72" viewBox="0 0 1600 72">
+  <title>Reapwright — diamond pickaxe and ripe wheat</title>
+  <defs>
+    <linearGradient id="field">
+      <stop stop-color="#62962c" stop-opacity="0"/>
+      <stop offset=".55" stop-color="#84aa39" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#e2a13a"/>
+    </linearGradient>
+    <g id="row">
+      <path fill="url(#field)" d="M0 36 600 33H675V39H600Z"/>
+      <path fill="#9d702f" opacity=".6" d="M372 45H650V47H372Z"/>
+      <path fill="#e3ac39" d="M661 36 671 26 681 36 671 46Z"/>
+      <path fill="#fff3a7" d="M666 36 671 31 676 36 671 41Z"/>
+      <path fill="#50772a" d="M681 34H695L703 41H714L721 48H753V53H715L707 46H699Z"/>
+      <path fill="#91c747" d="M687 35H702L711 42H698ZM712 42H723L731 49H719Z"/>
+      <path fill="#83501d" d="M695 10H708V15H714V21H724V26H731V33H737V39H744V45H754V51H746L737 42H725V38H714V33H704V26H699V20H695Z"/>
+      <path fill="#e8a627" d="M698 13H706V18H712V25H706V22H702V18H698ZM706 26H716V32H706ZM717 34H726V38H717ZM717 23H722V28H727V33H721V30H717ZM731 35H735V39H731Z"/>
+      <path fill="#ffdc55" d="M698 13H705V17H698ZM706 26H711V29H706ZM716 22H721V28H716ZM727 29H731V35H727Z"/>
+      <path fill="#739936" d="M707 54H730L744 50 737 56H725L717 61H704L711 56Z"/>
+      <path fill="#d98c28" d="M744 17H749V22H754V27H749V32H744V27H739V22H744Z"/>
+      <path fill="#ffdb75" d="M744 22H749V27H744Z"/>
+    </g>
+  </defs>
+  <use xlink:href="#row"/>
+  <use xlink:href="#row" transform="translate(1600) scale(-1 1)"/>
+  <g transform="translate(768 4) scale(4)">
+    <path fill="#49291e" d="M0 13H1V12H2V11H3V10H4V9H5V8H6V7H7V6H8V5H9V4H12V7H11V8H10V9H9V10H8V11H7V12H6V13H5V14H4V15H3V16H0Z"/>
+    <path fill="#bc7025" d="M1 13H2V12H3V11H4V10H5V9H6V8H7V7H8V6H9V5H11V6H10V7H9V8H8V9H7V10H6V11H5V12H4V13H3V14H2V15H1Z"/>
+    <path fill="#ffd46e" d="M1 13H2V14H1ZM3 11H4V12H3ZM6 8H7V9H6ZM8 6H9V7H8Z"/>
+    <path fill="#093643" d="M2 3H3V2H4V1H6V0H11V1H13V2H14V3H15V5H16V10H15V12H14V13H13V14H12V9H11V7H10V6H9V5H7V4H2Z"/>
+    <path fill="#099fa7" d="M4 3V2H6V1H11V2H13V3H14V5H15V10H14V12H13V8H12V6H11V5H10V4H8V3Z"/>
+    <path fill="#42e4e4" d="M5 2H7V1H10V2H12V3H13V5H14V9H13V6H12V5H11V4H10V3H5Z"/>
+    <path fill="#caffff" d="M6 1H10V2H6ZM12 3H13V4H12ZM14 6H15V9H14Z"/>
+  </g>
+</svg>

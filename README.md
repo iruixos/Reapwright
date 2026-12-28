@@ -27,6 +27,8 @@ Use a diamond or netherite hoe to harvest one ripe crop or a patch up to 9×9. R
 
 This is the main branch. Landscaping is available separately on `beta`. Main leaves existing Landscaping settings, journals and history files untouched. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
+<img src="assets/section-divider.svg" alt="" width="100%" />
+
 ## Build and installation
 
 Use JDK 25 and Maven 3.9 or later. From the project root run
@@ -49,6 +51,8 @@ The version in `pom.xml` supplies the JAR name, plugin version and config header
 
 The build targets Paper API `26.4.1.build.88-beta`. WorldEdit 7.4.4, WorldGuard 7.0.20 and CoreProtect 24.1 are compile-time dependencies. All three integrations are optional on the server.
 
+<img src="assets/section-divider.svg" alt="" width="100%" />
+
 ## Crop harvesting
 
 Hold a diamond or netherite hoe in your main hand and right-click fully grown wheat, carrots, potatoes, beetroot or nether wart. Both hoes work with Fortune and Mending. Each harvest pays for replanting from plain drops first, then from ordinary storage slots if enabled. Named and customized seeds or saplings are preserved. Previously denied follow-up clicks stay silent. An immature crop or a failed harvest check can display a reason above your hotbar.
@@ -56,6 +60,8 @@ Hold a diamond or netherite hoe in your main hand and right-click fully grown wh
 Configure the tools, crops, effects, Fortune bonus and harvest area in `config.yml`. The default area is one block and can be increased up to 9×9. Odd widths center on the clicked crop. Even widths choose the best connected square. Poisonous potatoes can optionally be composted by hand or hopper, or used in a brewing stand. The composter stops accepting deposits at level seven while the contents ripen. Tree Feller settings live in `config-treefeller.yml`, and mining reward tables live in `config-mining.yml`.
 
 On servers with LWC, Reapwright checks the lock at each crop directly. Mark & Mantle still protects guild and bounty sites. WorldGuard region rules, registered WayBridge and Nexora blocks, CoreProtect auditing and other plugins' harvest cancellations also apply.
+
+<img src="assets/section-divider.svg" alt="" width="100%" />
 
 ## Hearthkeeper cooking
 
@@ -78,6 +84,8 @@ Cooking time advances in loaded chunks while the fire is lit and the module is e
 
 Configure each recipe's name, ingredient quantities, cook time, servings and vanilla bowl item in `config-hearthkeeper.yml`. Use `MUSHROOM_STEW`, `BEETROOT_SOUP` or `RABBIT_STEW` as the bowl item. Each ingredient quantity is 1–64, with at most 256 total ingredients per batch. Cook time is 1–86,400 seconds and servings are 1–64. A complete recipe cannot be a subset of another recipe. A rejected reload keeps the previous Hearthkeeper settings. Existing protection-plugin interaction denials are honored. With WorldGuard installed, the region's build/use policy applies to the cauldron.
 
+<img src="assets/section-divider.svg" alt="" width="100%" />
+
 ## Tree Feller
 
 Tree Feller is **disabled by default**. To enable on a test server, set `tree-feller.enabled: true` in `config-treefeller.yml` and run `/reapwright reload` or restart. Permission: `reapwright.treefeller` (default granted).
@@ -90,6 +98,8 @@ It supports the seven axe types (Wooden, Stone, Copper, Iron, Golden, Diamond an
 - **Saplings:** configurable leaf drop rates (including 1.0% Mangrove), separate from mature hanging propagule drops. Silk Touch axes can place eligible replacement saplings for free when enabled (default `true`). Nether fungi have their separate free replanting behavior.
 - **Special blocks:** Silk Touch Bee Nests/Beehives preserve resident bees and honey level; non-Silk Touch harvesting releases bees with honeycomb drops. Associated nearby bees are angered. Creaking Hearts use Silk Touch/Fortune-aware handling. Cocoa, Shelf Mushrooms and Mangrove Propagules use growth-state-aware drops.
 - **Chat:** white brackets / light-green `Reapwright` prefix, concise durability messages, and a configurable 10-second per-player repeat-warning cooldown. Technical diagnostics are off by default.
+
+<img src="assets/section-divider.svg" alt="" width="100%" />
 
 ## WorldGuard and CoreProtect
 
@@ -108,6 +118,8 @@ If WorldGuard or CoreProtect is installed and its relevant opt-in remains `false
 
 Do **not** enable Tree Feller in a protected player world with these integrations unverified.
 
+<img src="assets/section-divider.svg" alt="" width="100%" />
+
 ## Known limitations
 
 - No atomic or best-effort rollback for an unexpected failure mid-harvest; an incomplete tree may remain.
@@ -115,12 +127,16 @@ Do **not** enable Tree Feller in a protected player world with these integration
 - CoreProtect rollback was checked on a simple oak. Verify special blocks, inventories and your own region rules separately.
 - Detection uses conservative heuristics for adjacent trees, player attachments and unusual growth forms; no perfect ownership guarantee is implied.
 
+<img src="assets/section-divider.svg" alt="" width="100%" />
+
 ## Commands and permissions
 
 `/reapwright reload` reloads configuration (`reapwright.admin`, default OP). `reapwright.use` permits normal crop harvesting; `reapwright.treefeller` permits Tree Feller when globally enabled. Consult `src/main/resources/config-treefeller.yml` for Tree Feller defaults and `src/main/resources/config.yml` for crop and poisonous-potato settings.
 
 Older development change notes are under [`docs/development/`](docs/development/). The earlier release candidate is summarized in [`RELEASE-NOTES-2.0.0-RC1.md`](RELEASE-NOTES-2.0.0-RC1.md).
 
+
+<img src="assets/section-divider.svg" alt="" width="100%" />
 
 ## Experimental Mining module
 
@@ -132,6 +148,8 @@ Mining is disabled by default. To opt in, set `enabled: true` in `plugins/Reapwr
 - Use `ore-drops.overworld` for ordinary and deepslate ores and `ore-drops.nether` for Nether Gold Ore, Nether Quartz Ore and Ancient Debris. Ancient Debris bonuses are suspended, including entries in existing configs, during this development rollout. The other bundled ores use a 5% bonus chance per block. Ore bonuses require the block to be listed under `enabled-blocks`.
 - Use `world-drops` with an exact world name to replace both environment tables for that world. The replacement can contain stone and ore entries. Use an empty mapping to disable bonus loot in that world. Custom environments require a named table.
 - All tables share the `enabled-blocks` list of allowed blocks. Each reward uses inline `{chance: ..., min: ..., max: ...}` settings.
+
+<img src="assets/subsection-divider.svg" alt="" width="100%" />
 
 ### Player-placed block detection
 
@@ -157,6 +175,8 @@ Leave `trust-day-one-history: true` only if the relevant worlds have continuous,
 **Veinminer (Paper):** Reapwright automatically hooks Veinminer 2.14.0's per-block drop event when its Paper plugin is installed. The first block uses Paper's normal drop event. The same event routing applies to stone and ore. Each additional block is checked for origin independently and, when eligible, gets its own rolls, using the starting pickaxe's Fortune and Veinminer's configured drop location. The Veinmine enchantment add-on still controls which tools can start a vein. Add the desired rock types to Veinminer's block settings as well as Reapwright's `enabled-blocks` list. Extra-block bonuses require an identifiable starting break within the previous five minutes of server ticks.
 
 **Integration note:** Mining compatibility with WorldGuard is untested. Use at your own risk. Reapwright follows the normal drop event for manual mining and Veinminer's successful drop event for extra blocks. Bonuses are not part of CoreProtect's block rollback and do not currently inherit all custom region/economy plugin reward policies.
+
+<img src="assets/section-divider.svg" alt="" width="100%" />
 
 ## Module configuration files and migration
 

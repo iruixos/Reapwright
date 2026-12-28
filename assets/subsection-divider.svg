@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="24" viewBox="0 0 1600 24">
+  <title>Reapwright — new growth</title>
+  <defs>
+    <linearGradient id="furrow">
+      <stop stop-color="#9bb348" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#a77f29"/>
+      <stop offset="1" stop-color="#9bb348" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#furrow)" d="M0 12 763 10V14ZM1600 12 837 10V14Z"/>
+  <path fill="#da9c2d" d="M762 12 768 6 774 12 768 18ZM826 12 832 6 838 12 832 18Z"/>
+  <path fill="#4e802b" d="M797 22V15H788V11H784V4H794V8H800V12H803V6H808V2H818V10H814V14H806V17H803V22Z"/>
+  <path fill="#9ec947" d="M784 4H794V8H798V12H792V8H784ZM804 6H808V2H818V6H811V10H804Z"/>
+</svg>

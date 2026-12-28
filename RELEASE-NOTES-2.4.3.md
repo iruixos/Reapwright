@@ -1,5 +1,7 @@
 # Reapwright 2.4.3
 
+![Reapwright 2.4.3 Release](https://raw.githubusercontent.com/iruixos/Reapwright/a6aecb058997ad93e12d11ce003b891c6f078e83/assets/releases/reapwright-2.4.3.png)
+
 This main build targets Java 25 and Paper 26.4.1 build 88 beta. It follows published 2.3.2 and the local 2.4.2 build. Use the earlier compatible build on Paper 26.3.
 
 ## Before upgrading
