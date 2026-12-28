@@ -128,6 +128,6 @@ def check_jar(jar, version, beta):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", help="proposed release tag, e.g. release-2.4.3")
+    parser.add_argument("--tag", help="proposed release tag, e.g. release-2.4.4")
     parser.add_argument("--build", action="store_true", help="build and verify a JAR from the committed source ZIP in target/")
     verify(parser.parse_args())

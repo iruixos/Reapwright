@@ -21,9 +21,9 @@
 
 Use a diamond or netherite hoe to harvest one ripe crop or a patch up to 9×9. Reapwright replants from the drops or your inventory. [Tree Feller](#tree-feller), [Mining rewards](#experimental-mining-module) and [Hearthkeeper cooking](#hearthkeeper-cooking) are optional.
 
-**Reapwright 2.4.3** runs on **Paper 26.4.1** (tested on build 88) with **Java 25**. Players can join with a vanilla **Minecraft Java Edition 26.4.1** client.
+**Reapwright 2.4.4** runs on **Paper 26.4.1** (tested on build 88) with **Java 25**. Players can join with a vanilla **Minecraft Java Edition 26.4.1** client.
 
-[Download 2.4.3 (JAR)](https://github.com/iruixos/Reapwright/releases/download/release-2.4.3/reapwright-2.4.3.jar) · [Install](#build-and-installation) · [Release notes](RELEASE-NOTES-2.4.3.md)
+[Download 2.4.4 (JAR)](https://github.com/iruixos/Reapwright/releases/download/release-2.4.4/reapwright-2.4.4.jar) · [Install](#build-and-installation) · [Release notes](RELEASE-NOTES-2.4.4.md)
 
 This is the main branch. Landscaping is available separately on `beta`. Main leaves existing Landscaping settings, journals and history files untouched. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
@@ -31,18 +31,20 @@ This is the main branch. Landscaping is available separately on `beta`. Main lea
 
 ## Build and installation
 
+This release includes a detached Ed25519 signature. For a manual install, keep `reapwright-2.4.4.jar.sig` beside `reapwright-2.4.4.jar` in `plugins/` for VanillaPlusSuite’s verified plugin list. [iruixos Courier](https://github.com/iruixos/Courier) verifies and retains the signature when it stages an update.
+
 Use JDK 25 and Maven 3.9 or later. From the project root run
 
 ```bash
 mvn clean verify
 ```
 
-Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.3.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
+Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.4.4.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
 For a release, run this from a clean Git checkout with Python 3.9 or later.
 
 ```bash
-python3 tools/verify-release.py --build --tag release-2.4.3
+python3 tools/verify-release.py --build --tag release-2.4.4
 ```
 
 The command exports the current commit as a source ZIP, runs Maven tests and packaging from that ZIP and verifies the JAR. Both files go into `target/` with SHA-256 checksums printed to the terminal. Omit `--build` to check an existing Maven build, including one made from an extracted ZIP.
