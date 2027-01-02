@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 record HearthRecipe(String name, Map<Material, Integer> ingredients, int seconds, int servings, Material bowlItem) {
-    private static final Set<Material> BOWLS = Set.of(Material.MUSHROOM_STEW, Material.BEETROOT_SOUP, Material.RABBIT_STEW);
+    static final Set<Material> BOWLS = Set.of(Material.MUSHROOM_STEW, Material.BEETROOT_SOUP, Material.RABBIT_STEW);
 
     static List<HearthRecipe> load(ConfigurationSection config) {
         ConfigurationSection entries = config.getConfigurationSection("recipes");

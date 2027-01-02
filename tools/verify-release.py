@@ -64,7 +64,8 @@ def verify(args):
     require(re.fullmatch(r"\d+\.\d+\.\d+(-beta\.[1-9]\d*)?", version), f"Unexpected version {version}")
     beta = "-beta." in version
     channel = "beta" if beta else "main"
-    tag = f"release-{version}"
+    number, _, ordinal = version.partition("-beta.")
+    tag = f"beta-{number}-{ordinal}" if beta else f"release-{number}"
     if args.tag:
         require(args.tag == tag, f"Expected tag {tag}, received {args.tag}")
     commit = check_checkout(channel, tag) if (ROOT / ".git").exists() else None

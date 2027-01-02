@@ -14,6 +14,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import com.iruixos.reapwright.ReapwrightPlugin;
+import com.iruixos.reapwright.BuildAccess;
 import java.util.Collection;
 
 /** Optional WorldGuard 7 / CoreProtect API v10+ integration. Fail closed if either API cannot be queried. */
@@ -26,12 +27,18 @@ public final class TreeProtectionAudit {
 
     private final ReapwrightPlugin plugin;
     private boolean installed(String pluginName) {
-        return plugin.getServer().getPluginManager().isPluginEnabled(pluginName);
+        return plugin.getServer().getPluginManager().getPlugin(pluginName) != null;
+    }
+    private boolean disabled(String name) {
+        Plugin provider = plugin.getServer().getPluginManager().getPlugin(name);
+        return provider != null && !provider.isEnabled();
     }
     private boolean optedIn(String key) {
         return plugin.getTreeFellerConfig().getBoolean("tree-feller.integrations." + key, false);
     }
     String unreadyReason() {
+        if (disabled("WorldGuard") || disabled("CoreProtect"))
+            return "An installed protection or logging plugin is disabled. Automatic felling is blocked.";
         if (installed("WorldGuard") && !optedIn("worldguard"))
             return "WorldGuard integration is disabled in config-treefeller.yml; automatic felling is blocked.";
         if (installed("CoreProtect") && !optedIn("coreprotect"))
@@ -58,6 +65,8 @@ public final class TreeProtectionAudit {
 
     public String cropDenial(Player player, Block block) {
         if (!loaded(block)) return "The crop is no longer loaded.";
+        if (!BuildAccess.allowed(plugin.getServer(), player, block.getLocation()))
+            return "This crop is protected by the server.";
         String owner = structures.cropOwnerOf(block);
         if (owner != null) return owner + " has not cleared this crop for harvesting.";
         if (System.currentTimeMillis() < cropAuditRetryAt || (installed("CoreProtect") && !readyCoreProtect()))
@@ -99,13 +108,16 @@ public final class TreeProtectionAudit {
         Access(Player player) { this.player = player; }
 
         boolean tree(Block block, boolean placing) {
-            return loaded(block) && structures.ownerOf(block) == null && regionAllowed(block, placing, true);
+            return loaded(block) && BuildAccess.allowed(plugin.getServer(), player, block.getLocation())
+                    && structures.ownerOf(block) == null && regionAllowed(block, placing, true);
         }
 
         boolean regionAllowed(Block block, boolean placing, boolean tree) {
             try {
                 if (query == null) {
-                    if (!installed("WorldGuard")) return true;
+                    Plugin guard = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+                    if (guard == null) return true;
+                    if (!guard.isEnabled()) return false;
                     if (tree && !optedIn("worldguard")) return false;
                     local = WorldGuardPlugin.inst().wrapPlayer(player);
                     query = new RegionQuery(new QueryCache());
@@ -123,6 +135,7 @@ public final class TreeProtectionAudit {
 
     String denyingIntegration(Player player, Block block, boolean placing) {
         if (!loaded(block)) return "Unloaded chunk";
+        if (!BuildAccess.allowed(plugin.getServer(), player, block.getLocation())) return "Server build limits";
         String managed = structures.ownerOf(block);
         if (managed != null) return managed;
         return new Access(player).regionAllowed(block, placing, true) ? null : "WorldGuard";

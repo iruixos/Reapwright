@@ -1,6 +1,8 @@
 # Reapwright
 
-**Reapwright 2.5.0-beta.1** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Landscaping, Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.5.0-beta.1.md)
+**Reapwright 2.5.1-beta.1** runs on **Paper 26.4.1** with **Java 25**. Harvest and replant mature crops with a hoe. Landscaping, Tree Feller, Mining rewards and Hearthkeeper cooking are optional. [Release notes](RELEASE-NOTES-2.5.1-beta.1.md)
+
+**Security update.** Crop harvesting requires Survival or Creative mode. Reapwright checks the current build permissions before changing crops or trees and checks access to both the cauldron and the campfire when players use a kitchen. Landscaping also checks a delayed reward against the current world, mode, permission and active settings.
 
 This is the **Landscaping beta**. It carries the local 2.4.1-dev.3 pilot forward from main 2.4.3. Fresh installs keep rewards disabled. Existing settings still apply. Beta tracks terrain and manages journals even while rewards are off. Keep a matching backup of the world, player data and plugin folder before changing branches.
 
@@ -12,12 +14,12 @@ Use JDK 25 and Maven 3.9 or later. From the project root run
 mvn clean verify
 ```
 
-Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.5.0-beta.1.jar`. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
+Stop the server and back up the world and plugin data. Replace the old JAR with `target/reapwright-2.5.1-beta.1.jar`. Keep `reapwright-2.5.1-beta.1.jar.sig` beside it. Keep the existing `plugins/Reapwright/` folder. Start Paper with only one Reapwright JAR installed.
 
 For a release, run this from a clean Git checkout with Python 3.9 or later.
 
 ```bash
-python3 tools/verify-release.py --build --tag release-2.5.0-beta.1
+python3 tools/verify-release.py --build --tag beta-2.5.1-1
 ```
 
 The command exports the current commit as a source ZIP, runs Maven tests and packaging from that ZIP and verifies the JAR. Both files go into `target/` with SHA-256 checksums printed to the terminal. Omit `--build` to check an existing Maven build, including one made from an extracted ZIP.

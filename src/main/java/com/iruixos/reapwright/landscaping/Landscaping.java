@@ -393,6 +393,11 @@ public final class Landscaping implements Listener {
         }
     }
 
+    static boolean stillEligible(Player player, World world) {
+        return player.isOnline() && player.getWorld() == world && player.getGameMode() == GameMode.SURVIVAL
+                && player.hasPermission(USE);
+    }
+
     private void finish(Attempt a, List<Award> awards) {
         var e = a.event;
         var p = e.getPlayer();
@@ -407,11 +412,11 @@ public final class Landscaping implements Listener {
         var c = a.config;
         String reason = null;
         List<Entry> entries = List.of();
-        if (c == null || !c.enabled || !c.bonus)
+        if (c == null || c != config || !c.enabled || !c.bonus)
             reason = "paused";
         else if (!e.isDropItems() || a.drop == null || !a.drop.ok())
             reason = "suppressed";
-        else if (!a.survival || !a.permission)
+        else if (!a.survival || !a.permission || !stillEligible(p, b.getWorld()))
             reason = "permission or gamemode";
         else if (a.tool == null || !a.tool.allowed(c))
             reason = "tool";

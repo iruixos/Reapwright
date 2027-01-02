@@ -57,18 +57,22 @@ public class TreeGuardTest {
         var settings = new YamlConfiguration();
         settings.set("tree-feller.integrations.worldguard",true);
         when(plugin.getTreeFellerConfig()).thenReturn(settings);
-        when(plugins.isPluginEnabled("WorldGuard")).thenReturn(true);
         when(plugins.getPlugin(anyString())).thenReturn(null);
         var block = mock(Block.class);
         var world = mock(World.class);
         when(block.getWorld()).thenReturn(world);
         when(world.isChunkLoaded(0,0)).thenReturn(true);
         var where = new org.bukkit.Location(world,0,0,0);
+        var border = mock(org.bukkit.WorldBorder.class);
+        when(world.getWorldBorder()).thenReturn(border);
+        when(border.isInside(any())).thenReturn(true);
         when(block.getLocation()).thenReturn(where);
         var target = mock(com.sk89q.worldedit.util.Location.class);
         var player = mock(Player.class);
         var local = mock(LocalPlayer.class);
         var wgPlugin = mock(WorldGuardPlugin.class);
+        when(plugins.getPlugin("WorldGuard")).thenReturn(wgPlugin);
+        when(wgPlugin.isEnabled()).thenReturn(true);
         when(wgPlugin.wrapPlayer(player)).thenReturn(local);
         var worldGuard = mock(WorldGuard.class, RETURNS_DEEP_STUBS);
         var caches = new java.util.ArrayList<Object>();
@@ -88,6 +92,12 @@ public class TreeGuardTest {
             assertFalse(audit.canHarvest(player, List.of(block), List.of(block)));
             assertEquals(2, caches.size());
             assertNotSame(caches.getFirst(), caches.getLast());
+            when(wgPlugin.isEnabled()).thenReturn(false);
+            assertFalse(audit.ready());
+            assertFalse(audit.canHarvest(player, List.of(block), List.of()));
+            when(plugins.getPlugin("WorldGuard")).thenReturn(null);
+            when(plugins.getPlugin("CoreProtect")).thenReturn(mock(org.bukkit.plugin.Plugin.class));
+            assertFalse(audit.ready());
         }
     }
 

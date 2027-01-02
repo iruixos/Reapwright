@@ -308,7 +308,7 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         // Respect both vetoes silently. A denied event alone does not mean the harvest failed.
         if (event.useInteractedBlock() == Event.Result.DENY || event.useItemInHand() == Event.Result.DENY) return;
         Player player = event.getPlayer();
-        if (player.getGameMode() == GameMode.SPECTATOR) return;
+        if (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.CREATIVE) return;
         Block block = event.getClickedBlock();
         if (block == null || !enabledCrops.contains(block.getType())) return;
         PlayerInventory inventory = player.getInventory();
@@ -404,6 +404,9 @@ public final class ReapwrightPlugin extends JavaPlugin implements Listener {
         // Let other harvest listeners veto this cell or adjust its drops before we pay or mutate.
         PlayerHarvestBlockEvent harvest = new PlayerHarvestBlockEvent(player, block, EquipmentSlot.HAND, drops);
         if (!harvest.callEvent()) return "Another plugin blocked harvesting this crop.";
+        if (!player.hasPermission("reapwright.use") || (player.getGameMode() != GameMode.SURVIVAL
+                && player.getGameMode() != GameMode.CREATIVE) || !player.isOnline()
+                || player.getWorld() != block.getWorld()) return "You can no longer harvest this crop.";
         String denial = cropProtection.cropDenial(player, block);
         if (denial != null) return denial;
         if (!(block.getBlockData() instanceof Ageable now) || !now.equals(crop)

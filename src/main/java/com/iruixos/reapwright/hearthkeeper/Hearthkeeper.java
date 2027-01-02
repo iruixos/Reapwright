@@ -1,5 +1,8 @@
 package com.iruixos.reapwright.hearthkeeper;
 
+import com.iruixos.reapwright.BuildAccess;
+import com.iruixos.reapwright.ManagedStructures;
+
 import com.iruixos.reapwright.ConfigVersionComments;
 import com.iruixos.reapwright.ReapwrightChat;
 import net.kyori.adventure.text.Component;
@@ -55,6 +58,7 @@ public final class Hearthkeeper implements Listener {
     private static final String FILE = "config-hearthkeeper.yml";
     private final JavaPlugin plugin;
     private final PotStorage store;
+    private final ManagedStructures structures;
     private final Set<Chunk> activeChunks = new HashSet<>();
     private List<HearthRecipe> recipes = List.of();
     private Set<Material> ingredients = Set.of();
@@ -63,6 +67,7 @@ public final class Hearthkeeper implements Listener {
     public Hearthkeeper(JavaPlugin plugin) {
         this.plugin = plugin;
         store = new PotStorage(plugin);
+        structures = new ManagedStructures(plugin);
     }
 
     public boolean reload() {
@@ -122,9 +127,14 @@ public final class Hearthkeeper implements Listener {
         Material type = held.getType();
         if (!type.isAir() && type != Material.BOWL && !ingredients.contains(type)) return;
         Campfire fire = fireBelow(cauldron);
-        if (fire == null || !mayUse(player, cauldron)) return;
+        // The visible cauldron and the campfire that owns the ingredients can span two regions.
+        if (fire == null || !mayUse(player, cauldron) || !mayUse(player, fire.getBlock())) return;
         event.setCancelled(true);
         CookingPot pot = store.read(fire);
+        if (pot instanceof CookingPot.Damaged) {
+            tell(player, "This pot has damaged data. Ask a server administrator to check it.");
+            return;
+        }
         if (type.isAir()) {
             if (player.isSneaking() && pot instanceof CookingPot.Ingredients raw) reclaim(player, fire, raw);
             else if (player.isSneaking() && pot == null) showRecipes(player);
@@ -144,8 +154,12 @@ public final class Hearthkeeper implements Listener {
         }
     }
 
-    private boolean mayUse(Player player, Block pot) {
-        if (!plugin.getServer().getPluginManager().isPluginEnabled("WorldGuard")) return true;
+    boolean mayUse(Player player, Block pot) {
+        if (!BuildAccess.allowed(plugin.getServer(), player, pot.getLocation())
+                || structures.ownerOf(pot) != null) return false;
+        var guard = plugin.getServer().getPluginManager().getPlugin("WorldGuard");
+        if (guard == null) return true;
+        if (!guard.isEnabled()) return false;
         try {
             return HearthRegion.mayUse(player, pot);
         } catch (RuntimeException | LinkageError error) {
