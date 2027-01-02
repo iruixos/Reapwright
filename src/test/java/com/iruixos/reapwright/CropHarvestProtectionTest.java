@@ -77,6 +77,12 @@ public class CropHarvestProtectionTest {
         setField("harvestWidth", 1);
         setField("cropProtection", new TreeProtectionAudit(plugin));
         World world = mock(World.class);
+        var border = mock(org.bukkit.WorldBorder.class);
+        when(world.getWorldBorder()).thenReturn(border);
+        when(border.isInside(any())).thenReturn(true);
+        when(block.getLocation()).thenReturn(new org.bukkit.Location(world, 0, 64, 0));
+        when(player.isOnline()).thenReturn(true);
+        when(player.getWorld()).thenReturn(world);
         when(block.getWorld()).thenReturn(world);
         when(world.getName()).thenReturn("farm");
         when(world.isChunkLoaded(0, 0)).thenReturn(true);
@@ -210,9 +216,10 @@ public class CropHarvestProtectionTest {
     }
 
     @Test public void worldGuardMustAllowBreakingTheCropForThisPlayer() {
-        when(plugins.isPluginEnabled("WorldGuard")).thenReturn(true);
         var worldGuard = mock(WorldGuard.class, RETURNS_DEEP_STUBS);
         var wgPlugin = mock(WorldGuardPlugin.class);
+        when(plugins.getPlugin("WorldGuard")).thenReturn(wgPlugin);
+        when(wgPlugin.isEnabled()).thenReturn(true);
         LocalPlayer local = mock(LocalPlayer.class);
         when(wgPlugin.wrapPlayer(player)).thenReturn(local);
         var location = new org.bukkit.Location(block.getWorld(), 0, 0, 0);
@@ -240,10 +247,31 @@ public class CropHarvestProtectionTest {
     }
 
     @Test public void unavailableCoreProtectStopsTheEditBeforeTheHarvestEvent() {
-        when(plugins.isPluginEnabled("CoreProtect")).thenReturn(true);
+        when(plugins.getPlugin("CoreProtect")).thenReturn(mock(Plugin.class));
         plugin.onInteract(click());
         verify(player).sendActionBar(Component.text("Crop harvesting is waiting for CoreProtect. Try again shortly."));
         verify(plugins, never()).callEvent(any());
+        verifyUntouched();
+    }
+
+    @Test public void installedButDisabledWorldGuardStopsCrops() {
+        var guard = mock(Plugin.class);
+        when(plugins.getPlugin("WorldGuard")).thenReturn(guard);
+        var audit = new TreeProtectionAudit(plugin);
+        assertNotNull(audit.cropDenial(player, block));
+        plugin.onInteract(click());
+        verify(plugins, never()).callEvent(any());
+        verifyUntouched();
+    }
+
+    @Test public void adventureAndRevokedHarvestPermissionsDoNotConsumeOrReplant() {
+        when(player.getGameMode()).thenReturn(GameMode.ADVENTURE);
+        plugin.onInteract(click());
+        verify(plugins, never()).callEvent(any());
+        when(player.getGameMode()).thenReturn(GameMode.SURVIVAL);
+        when(player.hasPermission("reapwright.use")).thenReturn(true, false);
+        plugin.onInteract(click());
+        verify(plugins).callEvent(any(org.bukkit.event.player.PlayerHarvestBlockEvent.class));
         verifyUntouched();
     }
 

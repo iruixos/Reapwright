@@ -50,6 +50,49 @@ public class HearthkeeperTest {
         assertNull(last.serve());
     }
 
+    @Test public void invalidSavedMealsCannotGrantItemsOrInfiniteServings() {
+        assertThrows(IllegalArgumentException.class, () -> new CookingPot.Batch("bad", Material.GOLD_BLOCK, 0, 1));
+        for (int count : new int[]{-1, 0, 65, Integer.MAX_VALUE})
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CookingPot.Batch("bad", Material.BEETROOT_SOUP, 0, count));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CookingPot.Ingredients(java.util.Collections.nCopies(65, Material.CARROT)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new CookingPot.Batch("bad", Material.BEETROOT_SOUP, -1, 1));
+    }
+
+    @Test public void requestsAccessForEachBlockAndRejectsDisabledGuard() {
+        var plugin = mock(org.bukkit.plugin.java.JavaPlugin.class);
+        when(plugin.namespace()).thenReturn("reapwright");
+        var plugins = mock(org.bukkit.plugin.PluginManager.class);
+        var server = mock(org.bukkit.Server.class);
+        when(server.getPluginManager()).thenReturn(plugins);
+        when(plugin.getServer()).thenReturn(server);
+        var player = mock(org.bukkit.entity.Player.class);
+        var pot = mock(org.bukkit.block.Block.class);
+        var fire = mock(org.bukkit.block.Block.class);
+        var world = mock(org.bukkit.World.class);
+        var border = mock(org.bukkit.WorldBorder.class);
+        when(world.getWorldBorder()).thenReturn(border);
+        when(border.isInside(any())).thenReturn(true);
+        when(pot.getLocation()).thenReturn(new org.bukkit.Location(world, 4, 65, 2));
+        when(fire.getLocation()).thenReturn(new org.bukkit.Location(world, 4, 64, 2));
+        var kitchen = new Hearthkeeper(plugin);
+        try (var bukkit = mockStatic(org.bukkit.Bukkit.class); var access = mockStatic(HearthRegion.class)) {
+            bukkit.when(org.bukkit.Bukkit::getPluginManager).thenReturn(plugins);
+            assertTrue(kitchen.mayUse(player, pot));
+            var guard = mock(org.bukkit.plugin.Plugin.class);
+            when(plugins.getPlugin("WorldGuard")).thenReturn(guard);
+            assertFalse(kitchen.mayUse(player, pot));
+            when(guard.isEnabled()).thenReturn(true);
+            access.when(() -> HearthRegion.mayUse(player, pot)).thenReturn(true);
+            assertTrue(kitchen.mayUse(player, pot));
+            assertFalse(kitchen.mayUse(player, fire));
+            when(plugins.getPlugin("LWC")).thenReturn(mock(org.bukkit.plugin.Plugin.class));
+            assertFalse(kitchen.mayUse(player, pot));
+        }
+    }
+
     @Test public void malformedRecipeListsAreRejectedBeforeTheyCanReplaceCurrentSettings() {
         var config = new YamlConfiguration();
         assertThrows(IllegalArgumentException.class, () -> HearthRecipe.load(config));

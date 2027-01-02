@@ -30,15 +30,30 @@ final class PotStorage {
     boolean occupied(Campfire fire) { return fire.getPersistentDataContainer().has(pot, TAG_CONTAINER); }
 
     CookingPot read(Campfire fire) {
-        PersistentDataContainer data = fire.getPersistentDataContainer().get(pot, TAG_CONTAINER);
-        if (data == null) return null;
-        List<String> items = data.get(ingredients, LIST.strings());
-        if (items != null) return new CookingPot.Ingredients(items.stream().map(Material::valueOf).toList());
-        return new CookingPot.Batch(data.get(name, STRING), Material.valueOf(data.get(bowl, STRING)),
-                data.get(seconds, INTEGER), data.get(servings, INTEGER));
+        var root = fire.getPersistentDataContainer();
+        if (!root.has(pot)) return null;
+        try {
+            var data = root.get(pot, TAG_CONTAINER);
+            if (data == null) return CookingPot.Damaged.INSTANCE;
+            if (data.has(ingredients)) {
+                List<String> items = data.get(ingredients, LIST.strings());
+                if (items == null || items.size() > 256 || data.has(bowl)) return CookingPot.Damaged.INSTANCE;
+                List<Material> raw = items.stream().map(Material::valueOf).toList();
+                if (raw.stream().anyMatch(type -> type.isAir() || !type.isItem() || type == Material.BOWL))
+                    return CookingPot.Damaged.INSTANCE;
+                return new CookingPot.Ingredients(raw);
+            }
+            String meal = data.get(bowl, STRING);
+            if (meal == null) return CookingPot.Damaged.INSTANCE;
+            return new CookingPot.Batch(data.get(name, STRING), Material.valueOf(meal),
+                    data.getOrDefault(seconds, INTEGER, -1), data.getOrDefault(servings, INTEGER, 0));
+        } catch (IllegalArgumentException | ClassCastException malformed) {
+            return CookingPot.Damaged.INSTANCE;
+        }
     }
 
     boolean write(Campfire fire, CookingPot value) {
+        if (value instanceof CookingPot.Damaged) return false;
         PersistentDataContainer root = fire.getPersistentDataContainer();
         if (value == null) {
             root.remove(pot);
